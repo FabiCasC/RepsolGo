@@ -1,11 +1,12 @@
 import { FirestoreService } from './firestore.service'
+import { CatalogoService } from './catalogo.service'
 import type { Grifo } from '../types'
 
 /**
  * Servicios de mapas 100 % gratuitos (sin API key ni facturación):
  * - Rutas: OSRM (Open Source Routing Machine) sobre datos de OpenStreetMap
  * - Búsqueda de lugares y autocompletado: Photon (Komoot), también sobre OpenStreetMap
- * - Grifos cercanos: catálogo local grifos-lima.json + fórmula de Haversine (sin red)
+ * - Grifos: colección grifos de Firestore (estaciones reales de OpenStreetMap) con geohash
  */
 const OSRM_BASE = 'https://router.project-osrm.org/route/v1/driving'
 const PHOTON_BASE = 'https://photon.komoot.io/api/'
@@ -75,42 +76,24 @@ function decodificarPolilinea(str: string): LatLng[] {
   return puntos
 }
 
-function grifosLocales(): Grifo[] {
-  return require('../data/grifos-lima.json')
-}
 
 export const PlacesService = {
   /**
-   * Busca grifos Repsol cerca de una ubicación.
-   * Usa el JSON local (grifos-lima.json) con Haversine: no requiere red.
+   * Grifos Repsol cerca de una ubicación, consultando Firestore por geohash.
+   * Si no hay ninguno en el radio, devuelve los 15 más cercanos de todo el catálogo.
    */
-  async buscarGrifosCercanos(ubicacion: LatLng, radioMetros = 15000): Promise<Grifo[]> {
-    try {
-      const todos = grifosLocales()
-      const conDistancia = todos
-        .map(g => ({ g, d: haversineMetros(ubicacion, g) }))
-        .sort((a, b) => a.d - b.d)
-      const cercanos = conDistancia.filter(x => x.d <= radioMetros)
-      // Si no hay nada en el radio, se devuelven todos ordenados por distancia
-      return (cercanos.length > 0 ? cercanos : conDistancia).map(x => ({ ...x.g, distancia: formatDistancia(x.d) }))
-    } catch (err) {
-      console.error('[PlacesService] Error leyendo JSON local:', err)
-      return FirestoreService.getGrifos()
-    }
-  },
-
-  /** Guarda o actualiza grifos en Firestore (upsert por id). */
-  async persistirGrifos(grifos: Grifo[]): Promise<void> {
-    try {
-      const { setDoc, doc } = await import('@firebase/firestore')
-      const { db } = await import('../lib/firebase')
-      for (const grifo of grifos) {
-        const { id, ...data } = grifo
-        await setDoc(doc(db, 'grifos', id), data, { merge: true })
-      }
-    } catch (err) {
-      console.warn('[PlacesService] Error persistiendo en Firestore:', err)
-    }
+  async buscarGrifosCercanos(ubicacion: LatLng, radioMetros?: number): Promise<Grifo[]> {
+    const radio = radioMetros ?? (await CatalogoService.config()).radioCercaniaMetros
+    const cercanos = await FirestoreService.getGrifosCercanos(ubicacion, radio)
+    if (cercanos.length > 0) return cercanos
+    const todos = await FirestoreService.getGrifos()
+    return todos
+      .map(g => {
+        const d = haversineMetros(ubicacion, g)
+        return { ...g, distanciaMetros: d, distancia: formatDistancia(d) }
+      })
+      .sort((a, b) => a.distanciaMetros - b.distanciaMetros)
+      .slice(0, 15)
   },
 
   /** Convierte un texto (ciudad, distrito, dirección) en coordenadas usando Photon. */
@@ -159,10 +142,11 @@ export const PlacesService = {
   /**
    * Busca grifos Repsol a lo largo de una ruta (origen → destino escrito por el usuario).
    * 1) Photon convierte el destino en coordenadas, 2) OSRM calcula la ruta,
-   * 3) se toma un punto cada ~10 km y 4) se filtran los grifos locales a 15 km de esos puntos.
+   * 3) se toma un punto cada ~10 km y 4) se filtran los grifos del catálogo cercanos a esos puntos.
    */
   async buscarGrifosEnRuta(origen: LatLng, destino: string): Promise<GrifoRuta[]> {
-    const locales = grifosLocales()
+    const locales = await FirestoreService.getGrifos()
+    const RADIO_RUTA_M = (await CatalogoService.config()).radioRutaMetros
     const porDistanciaAlOrigen = (duracionTexto: string): GrifoRuta[] =>
       locales
         .map(g => {
@@ -192,7 +176,6 @@ export const PlacesService = {
     }
     muestras.push({ p: destinoCoords, km: acumulado / 1000 })
 
-    const RADIO_RUTA_M = 15000
     const encontrados = new Map<string, GrifoRuta>()
     for (const { p, km } of muestras) {
       for (const g of locales) {

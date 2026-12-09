@@ -32,22 +32,11 @@ function IcoLeaf({ color = '#16A34A', size = 22 }: { color?: string; size?: numb
   )
 }
 
-const BADGES_BASE: Badge[] = [
-  { id: '1', nombre: 'Pionero', descripcion: 'Primera carga', icono: 'rocket', ganado: false, color: '#F59E0B' },
-  { id: '2', nombre: 'Fiel', descripcion: '10 cargas', icono: 'heart', ganado: false, color: Colors.red },
-  { id: '3', nombre: 'Explorador', descripcion: '5 grifos', icono: 'map', ganado: false, color: '#3B82F6' },
-  { id: '4', nombre: 'Madrugador', descripcion: 'Carga temprana', icono: 'sun', ganado: false, color: '#F59E0B' },
-  { id: '5', nombre: 'Platinum', descripcion: 'Nivel Platino', icono: 'diamond', ganado: false },
-  { id: '6', nombre: 'Reto Rey', descripcion: '10 retos', icono: 'crown', ganado: false },
-  { id: '7', nombre: 'Ahorrón', descripcion: '5 canjes', icono: 'savings', ganado: false },
-  { id: '8', nombre: 'Estrella', descripcion: 'Un año activo', icono: 'star', ganado: false },
-]
-
 export default function RetosScreen() {
   const user = useAuthStore(state => state.user)
 
   const [retos, setRetos] = useState<Reto[]>([])
-  const [badges, setBadges] = useState<Badge[]>(BADGES_BASE)
+  const [badges, setBadges] = useState<Badge[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [xpData, setXpData] = useState({ nivel: 1, xpActual: 0, xpTotal: 1000 })
@@ -55,26 +44,13 @@ export default function RetosScreen() {
   const cargarDatos = useCallback(async () => {
     if (!user?.id) return
     try {
-      await FirestoreService.seedRetosIniciales(user.id)
-
-      const [retosData, balanceData] = await Promise.all([
-        FirestoreService.getRetos(user.id),
-        FirestoreService.getBalance(user.id),
-      ])
-
+      // Progreso real calculado desde las cargas; los catálogos vienen de Firestore
+      const retosData = await FirestoreService.sincronizarRetos(user.id)
+      const badgesData = await FirestoreService.sincronizarInsignias(user.id)
       setRetos(retosData)
+      setBadges(badgesData)
 
-      const badgesActualizados = BADGES_BASE.map(badge => {
-        if (badge.nombre === 'Pionero' && balanceData.cargas >= 1) return { ...badge, ganado: true }
-        if (badge.nombre === 'Fiel' && balanceData.cargas >= 10) return { ...badge, ganado: true }
-        if (badge.nombre === 'Explorador' && retosData.some(r => r.titulo === 'Explorador' && r.completado)) return { ...badge, ganado: true }
-        if (badge.nombre === 'Reto Rey' && balanceData.retosCompletados >= 10) return { ...badge, ganado: true }
-        if (badge.nombre === 'Platinum' && balanceData.nivel === 'Platino') return { ...badge, ganado: true }
-        return badge
-      })
-      setBadges(badgesActualizados)
-
-      const xpTotal = retosData.reduce((acc, r) => acc + (r.completado ? (r.xp ?? 0) : 0), 0)
+      const xpTotal = retosData.reduce((acc: number, r: Reto) => acc + (r.completado ? (r.xp ?? 0) : 0), 0)
       const nivel = Math.floor(xpTotal / 1000) + 1
       const xpEnNivel = xpTotal % 1000
       setXpData({ nivel, xpActual: xpEnNivel, xpTotal: 1000 })

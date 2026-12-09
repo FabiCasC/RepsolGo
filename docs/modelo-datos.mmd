@@ -1,0 +1,178 @@
+erDiagram
+    USERS ||--o{ CARGAS : "registra"
+    USERS ||--o{ CANJES_USUARIO : "canjea"
+    USERS ||--o{ RETOS_USUARIO : "avanza"
+    USERS ||--o{ INSIGNIAS_USUARIO : "obtiene"
+    USERS ||--o{ FAVORITOS : "guarda"
+    USERS ||--o{ IDAS : "viaja"
+    USERS ||--o{ COMPROBANTES : "solicita"
+    USERS ||--o{ PLACAS : "posee"
+    USERS }o--o| GRUPOS : "pertenece"
+    USERS }o--o| GRIFOS : "operario trabaja en"
+    USERS }o--|| NIVELES : "tiene nivel"
+    GRIFOS ||--o{ VOTOS : "recibe"
+    USERS ||--o{ VOTOS : "califica"
+    GRIFOS ||--o{ CARGAS : "se carga en"
+    GRIFOS ||--o{ FAVORITOS : "es favorito"
+    GRIFOS ||--o{ IDAS : "destino"
+    GRIFOS }o--o{ COMBUSTIBLES : "vende y fija precio"
+    COMBUSTIBLES ||--o{ CARGAS : "tipo"
+    BOLETAS ||--|| CARGAS : "origina"
+    USERS ||--o{ BOLETAS : "usa"
+    CANJES ||--o{ CANJES_USUARIO : "catalogo"
+    COMPENSACIONES ||--o{ CANJES_USUARIO : "catalogo verde"
+    RETOS ||--o{ RETOS_USUARIO : "catalogo"
+    INSIGNIAS ||--o{ INSIGNIAS_USUARIO : "catalogo"
+    CARGAS ||--o| COMPROBANTES : "factura"
+    USERS ||--o{ INCIDENCIAS : "operario reporta"
+    GRIFOS ||--o{ INCIDENCIAS : "ocurre en"
+    USERS ||--o{ TURNOS : "operario marca"
+    GRIFOS ||--o{ TURNOS : "en"
+
+    USERS {
+        string uid PK
+        string nombre
+        string email
+        string rol "cliente u operario"
+        int puntos "saldo actual"
+        string nivel FK "niveles"
+        string grifoId FK "solo operario"
+        string grupoId FK
+    }
+    CARGAS {
+        string id PK "users/uid/cargas"
+        string grifoId FK
+        string combustibleId FK
+        float total "soles"
+        int puntos "total x puntosPorSol"
+        string origen "boleta u operario"
+        string boletaId FK
+        string operarioId FK
+        timestamp createdAt
+    }
+    BOLETAS {
+        string id PK "RUC-tipo-serie-numero"
+        string uid FK
+        string cargaId FK
+        float total
+        int puntos
+    }
+    GRIFOS {
+        string id PK "osm_..."
+        string nombre
+        string direccion
+        string distrito
+        float latitude
+        float longitude
+        string geohash "precision 9"
+        array combustibles FK
+        map precios "S/ por galon"
+        bool abierto24h
+        float limpieza
+        float atencion
+        float velocidad
+        int votos
+    }
+    VOTOS {
+        string uid PK "grifos/id/votos/uid"
+        int limpieza
+        int atencion
+        int velocidad
+    }
+    COMBUSTIBLES {
+        string id PK "G90, DB5, GLP..."
+        string nombre
+        string tipo
+        float factorCO2 "kg por litro"
+    }
+    NIVELES {
+        string id PK "Bronce..Diamante"
+        int puntosMin
+        int puntosMax
+        array beneficios
+    }
+    CANJES {
+        string id PK
+        string nombre
+        int puntos
+        string categoria
+        bool activo
+    }
+    CANJES_USUARIO {
+        string id PK "users/uid/canjes"
+        string canjeId FK
+        int puntos
+        timestamp fecha
+    }
+    RETOS {
+        string id PK
+        string tipo "cargas_mes..."
+        int meta
+        int puntos
+        int xp
+    }
+    RETOS_USUARIO {
+        string retoId PK "users/uid/retos"
+        string periodo "AAAA-MM"
+        int progreso
+        bool completado
+        int vecesCompletado
+    }
+    INSIGNIAS {
+        string id PK
+        string criterio
+        int valor
+    }
+    INSIGNIAS_USUARIO {
+        string insigniaId PK "users/uid/insignias"
+        timestamp obtenidaEn
+    }
+    COMPENSACIONES {
+        string id PK
+        string nombre
+        int puntos
+    }
+    FAVORITOS {
+        string grifoId PK "users/uid/favoritos"
+        string nombre
+    }
+    IDAS {
+        string id PK "users/uid/idas"
+        string grifoId FK
+        float origenLat
+        float origenLng
+        string ruta "polyline"
+    }
+    COMPROBANTES {
+        string id PK "users/uid/comprobantes"
+        string cargaId FK
+        string numero "B001-00000001"
+    }
+    PLACAS {
+        string placa PK "ABC-123"
+        string uid FK
+        string grupoId FK
+    }
+    GRUPOS {
+        string id PK
+        string titularUid FK
+        array miembros
+    }
+    INCIDENCIAS {
+        string id PK
+        string operarioId FK
+        string grifoId FK
+        string categoria
+    }
+    TURNOS {
+        string id PK
+        string operarioId FK
+        string grifoId FK
+        string tipo "entrada o salida"
+    }
+    CONFIG {
+        string id PK "app"
+        int puntosPorSol
+        int radioCercaniaMetros
+        int radioGrifoBoletaMetros
+    }

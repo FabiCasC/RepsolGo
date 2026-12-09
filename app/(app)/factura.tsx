@@ -6,17 +6,18 @@ import { Colors } from '@/src/constants/colors';
 import { FirestoreService, type CargaData } from '@/src/services/firestore.service';
 import { useAuthStore } from '@/src/store/auth.store';
 import {
-  doc, updateDoc, collection, addDoc, serverTimestamp
+  doc, updateDoc, collection, addDoc, serverTimestamp, getDocs, query, where
 } from '@firebase/firestore';
 import { db } from '@/src/lib/firebase';
 
 type TipoComprobante = 'boleta' | 'factura';
 type CargaConId = CargaData & { id: string; comprobante?: string };
 
-function generarNumeroComprobante(tipo: TipoComprobante): string {
+/** Correlativo propio del usuario: B001-00000001, F001-00000001… (según los comprobantes ya emitidos) */
+async function siguienteNumero(uid: string, tipo: TipoComprobante): Promise<string> {
   const serie = tipo === 'boleta' ? 'B001' : 'F001';
-  const numero = String(Math.floor(10000 + Math.random() * 90000));
-  return `${serie}-${numero}`;
+  const snap = await getDocs(query(collection(db, 'users', uid, 'comprobantes'), where('tipo', '==', tipo)));
+  return `${serie}-${String(snap.size + 1).padStart(8, '0')}`;
 }
 
 export default function FacturaScreen() {
@@ -50,7 +51,7 @@ export default function FacturaScreen() {
     if (tipoComp === 'factura' && (!ruc || !razon)) return;
     setGenerando(true);
     try {
-      const numero = generarNumeroComprobante(tipoComp);
+      const numero = await siguienteNumero(user.id, tipoComp);
       // Guardar comprobante en subcolección del usuario
       await addDoc(collection(db, 'users', user.id, 'comprobantes'), {
         cargaId: seleccionada,

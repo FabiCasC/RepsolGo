@@ -13,6 +13,8 @@ import Svg, { Path, Circle } from 'react-native-svg'
 import { Colors } from '../../src/constants/colors'
 import { FirestoreService } from '../../src/services/firestore.service'
 import { useAuthStore } from '../../src/store/auth.store'
+import { useGrifoOperario } from '../../src/hooks/useGrifoOperario'
+import { GrifoAsignado } from '../../src/components/operario/GrifoAsignado'
 import { Timestamp } from '@firebase/firestore'
 
 interface Turno {
@@ -26,6 +28,7 @@ export default function RegistroTurnoScreen() {
   const [ultimoTurno, setUltimoTurno] = useState<Turno | null>(null)
   const [loading, setLoading] = useState(true)
   const [registrando, setRegistrando] = useState(false)
+  const { grifo, cargando: cargandoGrifo, asignar } = useGrifoOperario()
 
   const loadTurno = useCallback(async () => {
     if (!user?.id) return
@@ -45,6 +48,10 @@ export default function RegistroTurnoScreen() {
 
   async function handleRegistrar() {
     if (!user?.id) return
+    if (!grifo) {
+      Alert.alert('Elige tu grifo', 'Antes de marcar tu turno, selecciona el grifo donde trabajas.')
+      return
+    }
     setRegistrando(true)
     try {
       let lat: number | undefined
@@ -57,6 +64,7 @@ export default function RegistroTurnoScreen() {
       }
       await FirestoreService.registrarTurno({
         operarioId: user.id,
+        grifoId: grifo.id,
         tipo: proximoTipo,
         lat,
         lng,
@@ -97,7 +105,7 @@ export default function RegistroTurnoScreen() {
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Registro de Turno</Text>
-        <Text style={styles.headerSub}>Grifo Repsol Javier Prado</Text>
+        <Text style={styles.headerSub}>{grifo ? grifo.nombre : 'Sin grifo asignado'}</Text>
       </View>
 
       {loading ? (
@@ -106,6 +114,7 @@ export default function RegistroTurnoScreen() {
         </View>
       ) : (
         <View style={styles.content}>
+          <GrifoAsignado grifo={grifo} cargando={cargandoGrifo} onAsignar={asignar} />
           {/* Status card */}
           <View style={[styles.statusCard, estaEnTurno ? styles.statusActive : styles.statusInactive]}>
             <Text style={styles.statusIcon}></Text>

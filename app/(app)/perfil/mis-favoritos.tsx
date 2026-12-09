@@ -26,7 +26,7 @@ function GrifoFavRow({ grifo, onRemove }: { grifo: Grifo; onRemove: (id: string)
           <Text style={styles.grifoName}>{grifo.nombre}</Text>
           <Text style={styles.direccion}>{grifo.direccion}</Text>
           <Text style={styles.precio}>
-            {grifo.precios?.[0] ? `${grifo.precios[0].tipo}: S/${grifo.precios[0].precio}` : ''}
+            {grifo.distrito ?? ''}
           </Text>
         </View>
       </View>
@@ -52,8 +52,8 @@ export default function MisFavoritosScreen() {
       setFavoritos(data.map(f => ({
         id: f.grifoId, nombre: f.nombre, direccion: f.direccion,
         latitude: f.latitude, longitude: f.longitude,
-        precios: [], tiempoEspera: '', abierto24h: false, distancia: '', esFavorito: true,
-      })))
+        distrito: f.distrito, esFavorito: true,
+      } as Grifo)))
     } catch {}
     finally {
       setLoading(false)

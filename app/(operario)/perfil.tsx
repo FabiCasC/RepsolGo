@@ -12,10 +12,12 @@ import { useRouter } from 'expo-router'
 import Svg, { Path, Circle } from 'react-native-svg'
 import { Colors } from '../../src/constants/colors'
 import { useAuthStore } from '../../src/store/auth.store'
+import { useGrifoOperario } from '../../src/hooks/useGrifoOperario'
 
 export default function PerfilOperarioScreen() {
   const router = useRouter()
   const { user, logout } = useAuthStore()
+  const { grifo } = useGrifoOperario()
 
   const initials = user?.nombre?.split(' ').map(n => n[0]).slice(0, 2).join('') ?? 'OP'
 
@@ -62,7 +64,7 @@ export default function PerfilOperarioScreen() {
               <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" style={styles.infoIcon}><Path d="M3 22V4a1 1 0 011-1h10a1 1 0 011 1v9" stroke={Colors.orange} strokeWidth={1.8} strokeLinecap="round"/><Path d="M5 6h6M3 22h10" stroke={Colors.orange} strokeWidth={1.8} strokeLinecap="round"/></Svg>
               <View style={styles.infoContent}>
                 <Text style={styles.infoLabel}>Grifo asignado</Text>
-                <Text style={styles.infoValue}>Repsol Javier Prado Este</Text>
+                <Text style={styles.infoValue}>{grifo?.nombre ?? 'Sin asignar (elige uno en Registro de turno)'}</Text>
               </View>
             </View>
             <View style={styles.divider} />
@@ -70,7 +72,7 @@ export default function PerfilOperarioScreen() {
               <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" style={styles.infoIcon}><Path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0118 0z" stroke={Colors.navy} strokeWidth={1.8}/><Circle cx="12" cy="10" r="3" stroke={Colors.navy} strokeWidth={1.8}/></Svg>
               <View style={styles.infoContent}>
                 <Text style={styles.infoLabel}>Dirección</Text>
-                <Text style={styles.infoValue}>Av. Javier Prado Este 4200, San Borja</Text>
+                <Text style={styles.infoValue}>{grifo ? `${grifo.direccion}${grifo.distrito ? ', ' + grifo.distrito : ''}` : '—'}</Text>
               </View>
             </View>
             <View style={styles.divider} />
@@ -78,7 +80,7 @@ export default function PerfilOperarioScreen() {
               <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" style={styles.infoIcon}><Circle cx="12" cy="12" r="10" stroke={Colors.navy} strokeWidth={1.8}/><Path d="M12 6v6l4 2" stroke={Colors.navy} strokeWidth={1.8} strokeLinecap="round"/></Svg>
               <View style={styles.infoContent}>
                 <Text style={styles.infoLabel}>Horario</Text>
-                <Text style={styles.infoValue}>Lunes a Domingo · 24 horas</Text>
+                <Text style={styles.infoValue}>{grifo ? (grifo.abierto24h ? 'Abierto 24 horas' : grifo.horario || 'Horario no registrado') : '—'}</Text>
               </View>
             </View>
           </View>
@@ -104,6 +106,16 @@ export default function PerfilOperarioScreen() {
             >
               <Svg width={20} height={20} viewBox="0 0 24 24" fill="none" style={styles.actionIcon}><Path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" stroke="#F97316" strokeWidth={1.8} strokeLinejoin="round"/><Path d="M12 9v4M12 17h.01" stroke="#F97316" strokeWidth={1.8} strokeLinecap="round"/></Svg>
               <Text style={styles.actionLabel}>Ver incidencias</Text>
+              <Text style={styles.chevron}>›</Text>
+            </TouchableOpacity>
+            <View style={styles.divider} />
+            <TouchableOpacity
+              style={styles.actionRow}
+              onPress={() => router.push('/(operario)/precios')}
+              activeOpacity={0.7}
+            >
+              <Svg width={20} height={20} viewBox="0 0 24 24" fill="none" style={styles.actionIcon}><Path d="M12 1v22M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6" stroke={Colors.green} strokeWidth={1.8} strokeLinecap="round"/></Svg>
+              <Text style={styles.actionLabel}>Actualizar precios</Text>
               <Text style={styles.chevron}>›</Text>
             </TouchableOpacity>
           </View>

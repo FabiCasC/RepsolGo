@@ -10,6 +10,11 @@ import {
 import { Colors } from '../../constants/colors'
 import type { Grifo } from '../../types'
 
+// Nombres cortos de los combustibles del catálogo (colección combustibles)
+const NOMBRES_COMBUSTIBLE: Record<string, string> = {
+  G84: '84', G90: '90', G95: '95', G97: '97', G98: '98', DB5: 'Diésel', GLP: 'GLP', GNV: 'GNV',
+}
+
 interface GrifoBottomSheetProps {
   grifo: Grifo | null
   onClose: () => void
@@ -68,15 +73,18 @@ export function GrifoBottomSheet({ grifo, onClose, onToggleFavorito, onComoLlega
       <View style={styles.precios}>
         <Text style={styles.preciosTitle}>Precios</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          {grifo.precios.map(p => (
-            <View key={p.tipo} style={styles.precioCard}>
-              <Text style={styles.precioTipo}>{p.tipo}</Text>
-              <Text style={styles.precioValor}>S/{p.precio.toFixed(2)}</Text>
-            </View>
-          ))}
+          {(grifo.combustibles ?? []).map(id => {
+            const precio = grifo.precios?.[id]
+            return (
+              <View key={id} style={styles.precioCard}>
+                <Text style={styles.precioTipo}>{NOMBRES_COMBUSTIBLE[id] ?? id}</Text>
+                <Text style={styles.precioValor}>{precio ? `S/${precio.toFixed(2)}` : 'Sin precio'}</Text>
+              </View>
+            )
+          })}
           <View style={styles.precioCard}>
-            <Text style={styles.precioTipo}>Espera</Text>
-            <Text style={[styles.precioValor, styles.tiempoValor]}>{grifo.tiempoEspera}</Text>
+            <Text style={styles.precioTipo}>Horario</Text>
+            <Text style={[styles.precioValor, styles.tiempoValor]}>{grifo.abierto24h ? '24 h' : (grifo.horario || '—')}</Text>
           </View>
         </ScrollView>
       </View>

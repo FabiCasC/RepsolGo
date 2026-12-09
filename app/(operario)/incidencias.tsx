@@ -17,6 +17,7 @@ import { Colors } from '../../src/constants/colors'
 import { Button } from '../../src/components/ui/Button'
 import { FirestoreService } from '../../src/services/firestore.service'
 import { useAuthStore } from '../../src/store/auth.store'
+import { useGrifoOperario } from '../../src/hooks/useGrifoOperario'
 import { Timestamp } from '@firebase/firestore'
 
 type Categoria = 'derrame' | 'falla_surtidor' | 'accidente' | 'otro'
@@ -37,6 +38,7 @@ interface Incidencia {
 
 export default function IncidenciasScreen() {
   const user = useAuthStore(s => s.user)
+  const { grifo } = useGrifoOperario()
   const [categoria, setCategoria] = useState<Categoria | null>(null)
   const [descripcion, setDescripcion] = useState('')
   const [fotoUri, setFotoUri] = useState<string | null>(null)
@@ -112,13 +114,17 @@ export default function IncidenciasScreen() {
       return
     }
     if (!user?.id) return
+    if (!grifo) {
+      Alert.alert('Elige tu grifo', 'Primero asigna tu grifo en "Registro de turno".')
+      return
+    }
     setSubmitting(true)
     try {
       await FirestoreService.guardarIncidencia({
         categoria,
         descripcion: descripcion.trim(),
         fotoUri: fotoUri ?? undefined,
-        grifoId: 'grifo_javier_prado',
+        grifoId: grifo.id,
         operarioId: user.id,
       })
       Alert.alert('¡Incidencia registrada!', 'Se guardó correctamente.', [

@@ -157,7 +157,7 @@ export default function ViajeScreen() {
           <Text style={styles.title}>Modo Viaje</Text>
         </View>
         <Text style={styles.subtitle}>
-          Ingresa tu destino y te mostramos los grifos Repsol en ruta con precios y disponibilidad.
+          Ingresa tu destino y te mostramos los grifos Repsol en ruta con sus combustibles y horario.
         </Text>
 
         {/* Buscador */}
@@ -242,7 +242,7 @@ export default function ViajeScreen() {
                         </>
                       ) : null}
                       <IcoClock size={13} />
-                      <Text style={styles.grifoTiempo}> {grifo.duracionTexto || grifo.tiempoEspera}</Text>
+                      <Text style={styles.grifoTiempo}> {grifo.duracionTexto || grifo.distancia}</Text>
                     </View>
                   </View>
                   {!grifo.abierto24h && (
@@ -252,20 +252,20 @@ export default function ViajeScreen() {
                   )}
                 </View>
 
-                {grifo.precios.length > 0 && (
+                {(grifo.combustibles ?? []).length > 0 && (
                   <View style={styles.grifoBottom}>
-                    {grifo.precios.slice(0, 2).map(p => (
-                      <View key={p.tipo} style={styles.precioChip}>
-                        <Text style={styles.precioLabel}>{p.tipo}</Text>
-                        {p.precio > 0
-                          ? <Text style={styles.precioValor}>S/ {p.precio.toFixed(2)}</Text>
-                          : <Text style={styles.precioSinDato}>Sin dato</Text>
+                    {grifo.combustibles.slice(0, 3).map(id => (
+                      <View key={id} style={styles.precioChip}>
+                        <Text style={styles.precioLabel}>{id.replace(/^G(\d+)$/, '$1').replace('DB5', 'Diésel')}</Text>
+                        {grifo.precios?.[id]
+                          ? <Text style={styles.precioValor}>S/ {grifo.precios[id].toFixed(2)}</Text>
+                          : <Text style={styles.precioSinDato}>Sin precio</Text>
                         }
                       </View>
                     ))}
                     <View style={styles.esperaChip}>
                       <IcoClock color={Colors.green} size={12} />
-                      <Text style={styles.esperaText}> {grifo.tiempoEspera}</Text>
+                      <Text style={styles.esperaText}> {grifo.abierto24h ? '24 h' : (grifo.horario || 'Horario —')}</Text>
                     </View>
                   </View>
                 )}

@@ -35,9 +35,10 @@ service cloud.firestore {
         allow create: if esDueno(uid) || esOperario();
         allow update, delete: if false;
       }
-      // Canjes, retos, favoritos e idas: solo el dueño
+      // Canjes, progreso de retos, insignias, favoritos, idas y comprobantes: solo el dueño
       match /{subcoleccion}/{docId} {
-        allow read, write: if esDueno(uid) && subcoleccion in ['canjes', 'retos', 'favoritos', 'idas'];
+        allow read, write: if esDueno(uid)
+          && subcoleccion in ['canjes', 'retos', 'insignias', 'favoritos', 'idas', 'comprobantes'];
       }
     }
 
@@ -48,20 +49,35 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // ---------- Catálogos ----------
-    match /canjes/{canjeId} {
-      allow read: if autenticado();
-      allow create: if autenticado();   // carga inicial del catálogo desde la app
-      allow update, delete: if false;
+    // ---------- Catálogos (solo lectura desde la app) ----------
+    match /{catalogo}/{docId} {
+      allow read: if autenticado()
+        && catalogo in ['canjes', 'combustibles', 'niveles', 'retos', 'insignias', 'compensaciones', 'config'];
+      allow write: if false;
+    }
+
+    // ---------- Grifos Repsol ----------
+    function esOperarioDelGrifo(grifoId) {
+      return esOperario()
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.grifoId == grifoId;
     }
     match /grifos/{grifoId} {
       allow read: if autenticado();
-      allow create, update: if autenticado();   // promedios del ranking
-      allow delete: if false;
-      match /votos/{votoId} {
+      allow create, delete: if false;
+      allow update: if
+        // El operario de ese grifo publica los precios
+        (esOperarioDelGrifo(grifoId)
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['precios', 'preciosActualizadosEn', 'preciosActualizadosPor']))
+        // Cualquier cliente actualiza los promedios del ranking al votar
+        || (autenticado()
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['limpieza', 'atencion', 'velocidad', 'votos']));
+      // Un voto por usuario: el id del documento es el uid
+      match /votos/{votoUid} {
         allow read: if autenticado();
-        allow create: if autenticado() && request.resource.data.uid == request.auth.uid;
-        allow update, delete: if false;
+        allow create, update: if esDueno(votoUid) && request.resource.data.uid == request.auth.uid;
+        allow delete: if false;
       }
     }
 

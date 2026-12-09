@@ -9,15 +9,20 @@ import {
   getDocs,
   query,
   orderBy,
+  startAt,
+  endAt,
   serverTimestamp,
   increment,
   Timestamp,
   runTransaction,
   where,
 } from '@firebase/firestore'
+import { geohashQueryBounds, distanceBetween } from 'geofire-common'
 import { db } from '../lib/firebase'
-import type { User, Grifo, Reto } from '../types'
+import { CatalogoService } from './catalogo.service'
+import type { User, Grifo, Reto, Badge, Canje, NivelFidelizacion } from '../types'
 
+/** users/{uid}/cargas/{cargaId} */
 export interface CargaData {
   grifoNombre: string
   fecha: string
@@ -25,8 +30,15 @@ export interface CargaData {
   monto: string
   combustible: string
   puntos: number
+  grifoId?: string | null
+  combustibleId?: string
+  total?: number
+  origen?: 'boleta' | 'operario'
+  operarioId?: string
+  boletaId?: string
 }
 
+/** users/{uid}/idas/{idaId} */
 export interface IdaData {
   grifoId: string
   grifoNombre: string
@@ -42,94 +54,22 @@ export interface IdaData {
 
 export type Ida = IdaData & { id: string; createdAt?: Timestamp }
 
+/** users/{uid}/canjes/{id} — premios canjeados */
 export interface CanjeData {
   nombre: string
   puntos: number
   canjeId: string
 }
 
+/** users/{uid}/favoritos/{grifoId} */
 export interface FavoritoData {
   grifoId: string
   nombre: string
   direccion: string
   latitude: number
   longitude: number
+  distrito?: string
 }
-
-const RETOS_DEFAULT: Omit<Reto, 'id'>[] = [
-  {
-    titulo: 'Cargador Constante',
-    descripcion: 'Realiza 5 cargas este mes en cualquier grifo Repsol',
-    progreso: 0,
-    meta: 5,
-    puntos: 300,
-    xp: 100,
-    fechaVencimiento: '31 oct',
-    completado: false,
-    icono: 'bolt',
-    color: '#FF8200',
-  },
-  {
-    titulo: 'Madrugador',
-    descripcion: 'Carga entre 6 AM y 9 AM durante 3 días',
-    progreso: 0,
-    meta: 3,
-    puntos: 200,
-    xp: 75,
-    fechaVencimiento: '20 oct',
-    completado: false,
-    icono: 'sunrise',
-    color: '#F59E0B',
-  },
-  {
-    titulo: 'Explorador',
-    descripcion: 'Visita 5 grifos Repsol distintos',
-    progreso: 0,
-    meta: 5,
-    puntos: 250,
-    xp: 80,
-    fechaVencimiento: '31 oct',
-    completado: false,
-    icono: 'map',
-    color: '#3B82F6',
-  },
-]
-
-const CANJES_DEFAULT = [
-  {
-    id: 'canje_1',
-    nombre: 'Descuento en combustible',
-    descripcion: 'S/5 de descuento en tu próxima carga',
-    puntos: 500,
-    icono: 'fuel',
-    categoria: 'combustible' as const,
-  },
-  {
-    id: 'canje_2',
-    nombre: 'Tienda Repsol',
-    descripcion: 'Vale de S/20 en tienda',
-    puntos: 1000,
-    icono: 'store',
-    categoria: 'tienda' as const,
-  },
-  {
-    id: 'canje_3',
-    nombre: 'Car wash gratis',
-    descripcion: 'Lavado básico sin costo',
-    puntos: 800,
-    icono: 'car',
-    categoria: 'descuento' as const,
-  },
-  {
-    id: 'canje_4',
-    nombre: 'Gift card S/50',
-    descripcion: 'Voucher canjeable en Ripley',
-    puntos: 2500,
-    icono: 'gift',
-    categoria: 'voucher' as const,
-  },
-]
-
 
 /** Normaliza una placa peruana: "abc123" o "ABC-123" -> "ABC-123". Devuelve null si no es válida. */
 export function normalizarPlaca(placa: string): string | null {
@@ -138,59 +78,64 @@ export function normalizarPlaca(placa: string): string | null {
   return `${limpia.slice(0, 3)}-${limpia.slice(3)}`
 }
 
+function sinUndefined<T extends object>(obj: T): Partial<T> {
+  return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as Partial<T>
+}
+
+function formatDistancia(metros: number): string {
+  return metros < 1000 ? `${Math.round(metros)} m` : `${(metros / 1000).toFixed(1)} km`
+}
+
+/** Periodo mensual de los retos, por ejemplo "2026-12" */
+function periodoActual(fecha = new Date()): string {
+  return `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}`
+}
+
+// Caché de grifos: el catálogo cambia poco y se usa en mapa, viaje y escaneo
+let grifosCache: Grifo[] | null = null
+
 export const FirestoreService = {
+  // ─────────────────────────── Usuarios ───────────────────────────
   async getUserProfile(uid: string): Promise<Partial<User> | null> {
-    const docRef = doc(db, 'users', uid)
-    const snap = await getDoc(docRef)
+    const snap = await getDoc(doc(db, 'users', uid))
     if (!snap.exists()) return null
     return snap.data() as Partial<User>
   },
 
   async updateUserProfile(uid: string, data: Partial<User>): Promise<void> {
-    const docRef = doc(db, 'users', uid)
-    await updateDoc(docRef, { ...data })
+    await updateDoc(doc(db, 'users', uid), { ...data, updatedAt: serverTimestamp() })
   },
 
+  // ─────────────────────────── Favoritos ───────────────────────────
   async toggleFavorito(uid: string, grifoId: string, grifo: FavoritoData): Promise<boolean> {
     const favRef = doc(db, 'users', uid, 'favoritos', grifoId)
     const snap = await getDoc(favRef)
     if (snap.exists()) {
       await deleteDoc(favRef)
       return false
-    } else {
-      await setDoc(favRef, {
-        ...grifo,
-        savedAt: serverTimestamp(),
-      })
-      return true
     }
+    await setDoc(favRef, { ...grifo, savedAt: serverTimestamp() })
+    return true
   },
 
   async getFavoritos(uid: string): Promise<FavoritoData[]> {
-    const colRef = collection(db, 'users', uid, 'favoritos')
-    const snap = await getDocs(colRef)
+    const snap = await getDocs(collection(db, 'users', uid, 'favoritos'))
     return snap.docs.map(d => ({ ...d.data(), grifoId: d.id } as FavoritoData))
   },
 
   async isFavorito(uid: string, grifoId: string): Promise<boolean> {
-    const favRef = doc(db, 'users', uid, 'favoritos', grifoId)
-    const snap = await getDoc(favRef)
-    return snap.exists()
+    return (await getDoc(doc(db, 'users', uid, 'favoritos', grifoId))).exists()
   },
 
+  // ─────────────────────────── Cargas y puntos ───────────────────────────
   async addCarga(uid: string, cargaData: CargaData): Promise<string> {
-    const cargasRef = collection(db, 'users', uid, 'cargas')
-    const docRef = await addDoc(cargasRef, {
-      ...cargaData,
+    const docRef = await addDoc(collection(db, 'users', uid, 'cargas'), {
+      ...sinUndefined(cargaData),
       createdAt: serverTimestamp(),
     })
-    // Update user points
-    const userRef = doc(db, 'users', uid)
-    await updateDoc(userRef, {
-      puntos: increment(cargaData.puntos),
-    })
-    // Recalcular el nivel con el total actualizado de puntos
+    await updateDoc(doc(db, 'users', uid), { puntos: increment(cargaData.puntos) })
     await this.recalcularNivel(uid)
+    await this.sincronizarLogros(uid)
     return docRef.id
   },
 
@@ -206,45 +151,44 @@ export const FirestoreService = {
     await runTransaction(db, async tx => {
       const existente = await tx.get(boletaRef)
       if (existente.exists()) throw new Error('BOLETA_YA_REGISTRADA')
-      tx.set(boletaRef, { uid, cargaId: cargaRef.id, puntos: cargaData.puntos, createdAt: serverTimestamp() })
-      tx.set(cargaRef, { ...cargaData, boletaId, createdAt: serverTimestamp() })
+      tx.set(boletaRef, { uid, cargaId: cargaRef.id, puntos: cargaData.puntos, total: cargaData.total ?? null, createdAt: serverTimestamp() })
+      tx.set(cargaRef, { ...sinUndefined(cargaData), boletaId, origen: 'boleta', createdAt: serverTimestamp() })
       tx.update(userRef, { puntos: increment(cargaData.puntos) })
     })
     await this.recalcularNivel(uid)
+    await this.sincronizarLogros(uid)
   },
 
-  async getCargas(uid: string): Promise<(CargaData & { id: string })[]> {
-    const cargasRef = collection(db, 'users', uid, 'cargas')
-    const q = query(cargasRef, orderBy('createdAt', 'desc'))
+  async getCargas(uid: string): Promise<(CargaData & { id: string; createdAt?: Timestamp })[]> {
+    const q = query(collection(db, 'users', uid, 'cargas'), orderBy('createdAt', 'desc'))
     const snap = await getDocs(q)
-    return snap.docs.map(d => ({ id: d.id, ...d.data() } as CargaData & { id: string }))
+    return snap.docs.map(d => ({ id: d.id, ...d.data() } as CargaData & { id: string; createdAt?: Timestamp }))
   },
 
+  /** Canje atómico: valida el saldo y descuenta en la misma transacción */
   async canjearPuntos(uid: string, canje: CanjeData): Promise<void> {
     const userRef = doc(db, 'users', uid)
-    const userSnap = await getDoc(userRef)
-    if (!userSnap.exists()) throw new Error('Usuario no encontrado')
-    const userData = userSnap.data()
-    if ((userData.puntos ?? 0) < canje.puntos) throw new Error('Puntos insuficientes')
-
-    await updateDoc(userRef, {
-      puntos: increment(-canje.puntos),
+    const canjeRef = doc(collection(db, 'users', uid, 'canjes'))
+    await runTransaction(db, async tx => {
+      const userSnap = await tx.get(userRef)
+      if (!userSnap.exists()) throw new Error('Usuario no encontrado')
+      if ((userSnap.data().puntos ?? 0) < canje.puntos) throw new Error('Puntos insuficientes')
+      tx.update(userRef, { puntos: increment(-canje.puntos) })
+      tx.set(canjeRef, { ...canje, fecha: new Date().toLocaleDateString('es-PE'), createdAt: serverTimestamp() })
     })
     await this.recalcularNivel(uid)
-    const canjesRef = collection(db, 'users', uid, 'canjes')
-    await addDoc(canjesRef, {
-      ...canje,
-      fecha: new Date().toLocaleDateString('es-PE'),
-      createdAt: serverTimestamp(),
-    })
+    await this.sincronizarLogros(uid)
   },
 
   async getCanjes(uid: string): Promise<(CanjeData & { id: string; fecha: string })[]> {
-    const canjesRef = collection(db, 'users', uid, 'canjes')
-    const q = query(canjesRef, orderBy('createdAt', 'desc'))
+    const q = query(collection(db, 'users', uid, 'canjes'), orderBy('createdAt', 'desc'))
     const snap = await getDocs(q)
-    return snap.docs.map(d => ({ id: d.id, ...d.data() } as CanjeData & { id: string; fecha: string })
-    )
+    return snap.docs.map(d => ({ id: d.id, ...d.data() } as CanjeData & { id: string; fecha: string }))
+  },
+
+  /** Catálogo de premios (colección canjes) */
+  async getCanjesDisponibles(): Promise<Canje[]> {
+    return CatalogoService.canjes()
   },
 
   async getBalance(uid: string): Promise<{
@@ -256,91 +200,39 @@ export const FirestoreService = {
     puntosParaSiguienteNivel: number
     progresoNivel: number
   }> {
-    const userRef = doc(db, 'users', uid)
-    const snap = await getDoc(userRef)
+    const [snap, cargasSnap, retosSnap, niveles] = await Promise.all([
+      getDoc(doc(db, 'users', uid)),
+      getDocs(collection(db, 'users', uid, 'cargas')),
+      getDocs(collection(db, 'users', uid, 'retos')),
+      CatalogoService.niveles(),
+    ])
     const userData = snap.exists() ? snap.data() : {}
+    const puntos: number = userData.puntos ?? 0
+    const retosCompletados = retosSnap.docs.reduce((s, d) => s + (d.data().vecesCompletado ?? 0), 0)
 
-    const cargasSnap = await getDocs(collection(db, 'users', uid, 'cargas'))
-    const retosSnap = await getDocs(collection(db, 'users', uid, 'retos'))
-    const retosCompletados = retosSnap.docs.filter(d => d.data().completado === true).length
+    // El progreso se mide dentro del rango del nivel actual (colección niveles)
+    const ordenados = [...niveles].sort((a, b) => a.puntosMin - b.puntosMin)
+    const actual = await CatalogoService.nivelPara(puntos)
+    const siguiente = ordenados.find(n => n.puntosMin > actual.puntosMin)
+    const tope = siguiente?.puntosMin ?? actual.puntosMin
+    const progresoNivel = siguiente ? Math.max(0, Math.min((puntos - actual.puntosMin) / (tope - actual.puntosMin), 1)) : 1
 
-    const puntos = userData.puntos ?? 0
-    const nivel = userData.nivel ?? 'Bronce'
-
-    // Rango de cada nivel: el progreso se mide desde el inicio del nivel actual
-    const nivelConfig: Record<string, { min: number; next: number }> = {
-      Bronce: { min: 0, next: 1000 },
-      Plata: { min: 1000, next: 3000 },
-      Oro: { min: 3000, next: 5000 },
-      Platino: { min: 5000, next: 10000 },
-      Diamante: { min: 10000, next: 20000 },
-    }
-    const rango = nivelConfig[nivel] ?? nivelConfig.Bronce
-    const nextLevel = rango.next
-    const progresoNivel = Math.max(0, Math.min((puntos - rango.min) / (rango.next - rango.min), 1))
-
-    // Puntos ganados en el mes calendario actual (según createdAt de cada carga)
     const ahora = new Date()
     const inicioMes = new Date(ahora.getFullYear(), ahora.getMonth(), 1).getTime()
     const esteMes = cargasSnap.docs.reduce((suma, d) => {
       const data = d.data()
-      const fecha = data.createdAt?.toMillis?.() ?? 0
-      return fecha >= inicioMes ? suma + (data.puntos ?? 0) : suma
+      return (data.createdAt?.toMillis?.() ?? 0) >= inicioMes ? suma + (data.puntos ?? 0) : suma
     }, 0)
 
     return {
       total: puntos,
-      nivel,
+      nivel: actual.nombre,
       cargas: cargasSnap.size,
       retosCompletados,
       esteMes,
-      puntosParaSiguienteNivel: nextLevel,
+      puntosParaSiguienteNivel: tope,
       progresoNivel,
     }
-  },
-
-  async updateRetoProgreso(uid: string, retoId: string, progreso: number): Promise<void> {
-    const retoRef = doc(db, 'users', uid, 'retos', retoId)
-    const snap = await getDoc(retoRef)
-    if (!snap.exists()) return
-    const retoData = snap.data()
-    const completado = progreso >= (retoData.meta ?? 1)
-    await updateDoc(retoRef, { progreso, completado })
-  },
-
-  async seedRetosIniciales(uid: string): Promise<void> {
-    const retosRef = collection(db, 'users', uid, 'retos')
-    const snap = await getDocs(retosRef)
-    if (snap.size > 0) return
-    for (const reto of RETOS_DEFAULT) {
-      await addDoc(retosRef, { ...reto })
-    }
-  },
-
-  async getRetos(uid: string): Promise<(Reto & { firestoreId: string })[]> {
-    const retosRef = collection(db, 'users', uid, 'retos')
-    const snap = await getDocs(retosRef)
-    return snap.docs.map(d => ({ firestoreId: d.id, id: d.id, ...d.data() } as Reto & { firestoreId: string }))
-  },
-
-  async seedCanjesDisponibles(): Promise<void> {
-    for (const canje of CANJES_DEFAULT) {
-      const canjeRef = doc(db, 'canjes', canje.id)
-      const snap = await getDoc(canjeRef)
-      if (!snap.exists()) {
-        await setDoc(canjeRef, canje)
-      }
-    }
-  },
-
-  async getCanjesDisponibles(): Promise<typeof CANJES_DEFAULT> {
-    const snap = await getDocs(collection(db, 'canjes'))
-    if (snap.empty) {
-      await this.seedCanjesDisponibles()
-      return CANJES_DEFAULT
-    }
-    // El id del documento es la clave única de cada canje (no todos los documentos tienen un campo id)
-    return snap.docs.map(d => ({ ...d.data(), id: d.id }) as (typeof CANJES_DEFAULT)[0])
   },
 
   async recalcularNivel(uid: string): Promise<void> {
@@ -350,116 +242,202 @@ export const FirestoreService = {
   },
 
   async actualizarNivel(uid: string, puntos: number): Promise<void> {
-    let nivel = 'Bronce'
-    if (puntos >= 10000) nivel = 'Diamante'
-    else if (puntos >= 5000) nivel = 'Platino'
-    else if (puntos >= 3000) nivel = 'Oro'
-    else if (puntos >= 1000) nivel = 'Plata'
-    const userRef = doc(db, 'users', uid)
-    await updateDoc(userRef, { nivel })
+    const nivel = await CatalogoService.nivelPara(puntos)
+    await updateDoc(doc(db, 'users', uid), { nivel: nivel.nombre as NivelFidelizacion })
   },
 
-  async getGrifos(): Promise<Grifo[]> {
-    const snap = await getDocs(collection(db, 'grifos'))
-    return snap.docs.map(d => ({ id: d.id, ...d.data() } as Grifo))
+  // ─────────────────────────── Retos e insignias ───────────────────────────
+  /**
+   * Calcula el progreso real de cada reto del mes a partir de las cargas del usuario,
+   * guarda el progreso en users/{uid}/retos/{retoId} y, al completar un reto, otorga
+   * sus puntos una sola vez por periodo (transacción).
+   */
+  async sincronizarRetos(uid: string): Promise<Reto[]> {
+    const [catalogo, cargasSnap] = await Promise.all([
+      CatalogoService.retos(),
+      getDocs(collection(db, 'users', uid, 'cargas')),
+    ])
+    const ahora = new Date()
+    const periodo = periodoActual(ahora)
+    const inicioMes = new Date(ahora.getFullYear(), ahora.getMonth(), 1).getTime()
+    const finMes = new Date(ahora.getFullYear(), ahora.getMonth() + 1, 0)
+    const vence = finMes.toLocaleDateString('es-PE', { day: 'numeric', month: 'short' })
+
+    const delMes = cargasSnap.docs.map(d => d.data()).filter(c => (c.createdAt?.toMillis?.() ?? 0) >= inicioMes)
+    const diasMadrugada = new Set(
+      delMes
+        .map(c => c.createdAt.toDate() as Date)
+        .filter(f => f.getHours() >= 6 && f.getHours() < 9)
+        .map(f => f.toDateString()),
+    )
+    const metricas: Record<string, number> = {
+      cargas_mes: delMes.length,
+      cargas_madrugada: diasMadrugada.size,
+      grifos_distintos: new Set(delMes.map(c => c.grifoId || c.grifoNombre)).size,
+      gasto_mes: Math.floor(delMes.reduce((s, c) => s + (c.total ?? 0), 0)),
+    }
+
+    const resultado: Reto[] = []
+    for (const reto of catalogo.filter(r => r.activo !== false)) {
+      const progreso = Math.min(metricas[reto.tipo ?? ''] ?? 0, reto.meta)
+      const completado = progreso >= reto.meta
+      const progRef = doc(db, 'users', uid, 'retos', reto.id)
+      await runTransaction(db, async tx => {
+        const prev = await tx.get(progRef)
+        const d = prev.exists() ? prev.data() : {}
+        const yaPremiado = d.periodo === periodo && d.premiadoEnPeriodo === true
+        const premiar = completado && !yaPremiado
+        tx.set(progRef, {
+          retoId: reto.id,
+          periodo,
+          progreso,
+          meta: reto.meta,
+          completado,
+          premiadoEnPeriodo: yaPremiado || premiar,
+          vecesCompletado: (d.vecesCompletado ?? 0) + (premiar ? 1 : 0),
+          actualizadoEn: serverTimestamp(),
+          ...(premiar ? { completadoEn: serverTimestamp() } : {}),
+        }, { merge: true })
+        if (premiar) tx.update(doc(db, 'users', uid), { puntos: increment(reto.puntos) })
+      })
+      resultado.push({ ...reto, progreso, completado, fechaVencimiento: vence } as Reto)
+    }
+    return resultado
   },
 
-  async seedGrifosDemo(): Promise<void> {
-    const snap = await getDocs(collection(db, 'grifos'))
-    if (snap.size > 0) return
-    const grifosDemo: Omit<Grifo, 'id'>[] = [
-      {
-        nombre: 'Repsol Javier Prado Este',
-        direccion: 'Av. Javier Prado Este 4200, La Molina',
-        latitude: -12.0839,
-        longitude: -76.9786,
-        precios: [
-          { tipo: '90 oct', precio: 16.49 },
-          { tipo: '95 oct', precio: 18.29 },
-          { tipo: 'Diesel B5', precio: 15.89 },
-        ],
-        tiempoEspera: '~5 min',
-        abierto24h: true,
-        distancia: '2.3 km',
-      },
-      {
-        nombre: 'Repsol Benavides',
-        direccion: 'Av. Benavides 1244, Miraflores',
-        latitude: -12.1116,
-        longitude: -77.0086,
-        precios: [
-          { tipo: '90 oct', precio: 16.59 },
-          { tipo: '95 oct', precio: 18.39 },
-          { tipo: 'Diesel B5', precio: 15.99 },
-        ],
-        tiempoEspera: '~8 min',
-        abierto24h: true,
-        distancia: '3.7 km',
-      },
-      {
-        nombre: 'Repsol Angamos',
-        direccion: 'Av. Angamos Oeste 890, Surquillo',
-        latitude: -12.1073,
-        longitude: -77.0256,
-        precios: [
-          { tipo: '90 oct', precio: 16.45 },
-          { tipo: '95 oct', precio: 18.25 },
-          { tipo: 'Diesel B5', precio: 15.79 },
-        ],
-        tiempoEspera: '~3 min',
-        abierto24h: false,
-        distancia: '4.1 km',
-      },
-      {
-        nombre: 'Repsol La Marina',
-        direccion: 'Av. La Marina 2355, San Miguel',
-        latitude: -12.0850,
-        longitude: -77.0856,
-        precios: [
-          { tipo: '90 oct', precio: 16.42 },
-          { tipo: '95 oct', precio: 18.22 },
-          { tipo: 'Diesel B5', precio: 15.75 },
-        ],
-        tiempoEspera: '~12 min',
-        abierto24h: true,
-        distancia: '5.8 km',
-      },
-      {
-        nombre: 'Repsol Panamericana Norte',
-        direccion: 'Panamericana Norte Km 12, Independencia',
-        latitude: -11.9847,
-        longitude: -77.0614,
-        precios: [
-          { tipo: '90 oct', precio: 16.39 },
-          { tipo: '95 oct', precio: 18.19 },
-          { tipo: 'Diesel B5', precio: 15.72 },
-        ],
-        tiempoEspera: '~6 min',
-        abierto24h: true,
-        distancia: '8.2 km',
-      },
-    ]
-    for (const grifo of grifosDemo) {
-      await addDoc(collection(db, 'grifos'), grifo)
+  /** Evalúa cada insignia del catálogo con los datos reales y guarda las obtenidas */
+  async sincronizarInsignias(uid: string): Promise<Badge[]> {
+    const [catalogo, userSnap, cargasSnap, canjesSnap, retosSnap, obtenidasSnap] = await Promise.all([
+      CatalogoService.insignias(),
+      getDoc(doc(db, 'users', uid)),
+      getDocs(collection(db, 'users', uid, 'cargas')),
+      getDocs(collection(db, 'users', uid, 'canjes')),
+      getDocs(collection(db, 'users', uid, 'retos')),
+      getDocs(collection(db, 'users', uid, 'insignias')),
+    ])
+    const user = userSnap.exists() ? userSnap.data() : {}
+    const cargas = cargasSnap.docs.map(d => d.data())
+    const creado = user.createdAt?.toMillis?.() ?? Date.now()
+    const metricas: Record<string, number> = {
+      cargas_total: cargas.length,
+      grifos_distintos: new Set(cargas.map(c => c.grifoId || c.grifoNombre)).size,
+      cargas_madrugada: cargas.filter(c => { const h = c.createdAt?.toDate?.().getHours?.(); return h >= 6 && h < 9 }).length,
+      puntos_total: user.puntos ?? 0,
+      retos_completados: retosSnap.docs.reduce((s, d) => s + (d.data().vecesCompletado ?? 0), 0),
+      canjes_total: canjesSnap.size,
+      dias_antiguedad: Math.floor((Date.now() - creado) / 86400000),
+    }
+    const obtenidas = new Set(obtenidasSnap.docs.map(d => d.id))
+    const resultado: Badge[] = []
+    for (const ins of catalogo) {
+      const ganado = obtenidas.has(ins.id) || (metricas[ins.criterio ?? ''] ?? 0) >= (ins.valor ?? Infinity)
+      if (ganado && !obtenidas.has(ins.id)) {
+        await setDoc(doc(db, 'users', uid, 'insignias', ins.id), { insigniaId: ins.id, obtenidaEn: serverTimestamp() })
+      }
+      resultado.push({ ...ins, ganado } as Badge)
+    }
+    return resultado
+  },
+
+  /** Se llama después de cada carga o canje para mantener retos e insignias al día */
+  async sincronizarLogros(uid: string): Promise<void> {
+    try {
+      await this.sincronizarRetos(uid)
+      await this.recalcularNivel(uid)
+      await this.sincronizarInsignias(uid)
+    } catch (err) {
+      console.warn('[Logros] No se pudo sincronizar:', err)
     }
   },
 
-    // --- Placa / Operario methods ---
+  // ─────────────────────────── Grifos ───────────────────────────
+  async getGrifos(): Promise<Grifo[]> {
+    if (grifosCache) return grifosCache
+    const snap = await getDocs(collection(db, 'grifos'))
+    grifosCache = snap.docs.map(d => ({ ...d.data(), id: d.id } as Grifo))
+    return grifosCache
+  },
+
+  async getGrifo(grifoId: string): Promise<Grifo | null> {
+    const snap = await getDoc(doc(db, 'grifos', grifoId))
+    return snap.exists() ? ({ ...snap.data(), id: snap.id } as Grifo) : null
+  },
+
+  /**
+   * Grifos dentro de un radio usando geohash: se consultan solo los rangos de geohash
+   * que cubren el círculo y luego se filtra por la distancia exacta.
+   */
+  async getGrifosCercanos(centro: { latitude: number; longitude: number }, radioMetros: number): Promise<Grifo[]> {
+    const c: [number, number] = [centro.latitude, centro.longitude]
+    const limites = geohashQueryBounds(c, radioMetros)
+    const snaps = await Promise.all(
+      limites.map(([ini, fin]) =>
+        getDocs(query(collection(db, 'grifos'), orderBy('geohash'), startAt(ini), endAt(fin)))),
+    )
+    const vistos = new Map<string, Grifo>()
+    for (const snap of snaps) {
+      for (const d of snap.docs) {
+        const g = { ...d.data(), id: d.id } as Grifo
+        const metros = distanceBetween([g.latitude, g.longitude], c) * 1000
+        if (metros <= radioMetros) vistos.set(g.id, { ...g, distanciaMetros: metros, distancia: formatDistancia(metros) })
+      }
+    }
+    return [...vistos.values()].sort((a, b) => (a.distanciaMetros ?? 0) - (b.distanciaMetros ?? 0))
+  },
+
+  /** El operario actualiza los precios de su grifo */
+  async actualizarPreciosGrifo(grifoId: string, precios: Record<string, number>, operarioId: string): Promise<void> {
+    await updateDoc(doc(db, 'grifos', grifoId), {
+      precios,
+      preciosActualizadosEn: serverTimestamp(),
+      preciosActualizadosPor: operarioId,
+    })
+    grifosCache = null
+  },
+
+  /** Asigna al operario el grifo donde trabaja */
+  async asignarGrifoOperario(uid: string, grifoId: string): Promise<void> {
+    await updateDoc(doc(db, 'users', uid), { grifoId, updatedAt: serverTimestamp() })
+  },
+
+  /** Un voto por usuario y grifo (documento grifos/{id}/votos/{uid}); recalcula los promedios */
+  async votarGrifo(uid: string, grifoId: string, voto: { limpieza: number; atencion: number; velocidad: number }): Promise<void> {
+    await setDoc(doc(db, 'grifos', grifoId, 'votos', uid), { ...voto, uid, timestamp: serverTimestamp() })
+    const votosSnap = await getDocs(collection(db, 'grifos', grifoId, 'votos'))
+    const todos = votosSnap.docs.map(d => d.data())
+    const prom = (campo: 'limpieza' | 'atencion' | 'velocidad') =>
+      parseFloat((todos.reduce((s, v) => s + (v[campo] || 0), 0) / todos.length).toFixed(2))
+    await updateDoc(doc(db, 'grifos', grifoId), {
+      limpieza: prom('limpieza'),
+      atencion: prom('atencion'),
+      velocidad: prom('velocidad'),
+      votos: todos.length,
+    })
+    grifosCache = null
+  },
+
+  // ─────────────────────────── Placas y operario ───────────────────────────
   async getClienteByPlaca(placa: string): Promise<{ uid: string; nombre: string; grupoId?: string } | null> {
-    const placaRef = doc(db, 'placas', normalizarPlaca(placa) ?? placa.toUpperCase())
-    const snap = await getDoc(placaRef)
+    const snap = await getDoc(doc(db, 'placas', normalizarPlaca(placa) ?? placa.toUpperCase()))
     if (!snap.exists()) return null
     return snap.data() as { uid: string; nombre: string; grupoId?: string }
   },
 
   async registrarPlaca(placa: string, uid: string, nombre: string): Promise<void> {
     const placaRef = doc(db, 'placas', normalizarPlaca(placa) ?? placa.toUpperCase())
-    await setDoc(placaRef, { uid, nombre }, { merge: true })
+    await setDoc(placaRef, { uid, nombre, createdAt: serverTimestamp() }, { merge: true })
   },
 
-  async acreditarPuntosCliente(uid: string, puntos: number, cargaData: CargaData): Promise<void> {
-    // addCarga suma los puntos y recalcula el nivel con el total del cliente
-    await this.addCarga(uid, { ...cargaData, puntos })
+  /** El operario acredita una carga al cliente; los puntos se calculan con config.puntosPorSol */
+  async acreditarPuntosCliente(uid: string, cargaData: CargaData): Promise<void> {
+    // El operario solo puede crear la carga y tocar puntos/nivel del cliente (reglas);
+    // los retos e insignias los recalcula la app del cliente al abrir Retos o Puntos.
+    await addDoc(collection(db, 'users', uid, 'cargas'), {
+      ...sinUndefined({ ...cargaData, origen: 'operario' }),
+      createdAt: serverTimestamp(),
+    })
+    await updateDoc(doc(db, 'users', uid), { puntos: increment(cargaData.puntos) })
+    await this.recalcularNivel(uid)
   },
 
   async guardarIncidencia(data: {
@@ -469,17 +447,13 @@ export const FirestoreService = {
     grifoId: string
     operarioId: string
   }): Promise<string> {
-    const ref = await addDoc(collection(db, 'incidencias'), {
-      ...data,
-      timestamp: serverTimestamp(),
-    })
+    const ref = await addDoc(collection(db, 'incidencias'), { ...sinUndefined(data), timestamp: serverTimestamp() })
     return ref.id
   },
 
   async getIncidenciasByOperario(operarioId: string): Promise<{ id: string; categoria: string; descripcion: string; timestamp: Timestamp }[]> {
     // Solo las del operario; se ordenan en el dispositivo para no requerir un índice compuesto
-    const q = query(collection(db, 'incidencias'), where('operarioId', '==', operarioId))
-    const snap = await getDocs(q)
+    const snap = await getDocs(query(collection(db, 'incidencias'), where('operarioId', '==', operarioId)))
     return snap.docs
       .map(d => ({ id: d.id, ...d.data() } as { id: string; categoria: string; descripcion: string; timestamp: Timestamp }))
       .sort((a, b) => (b.timestamp?.toMillis?.() ?? 0) - (a.timestamp?.toMillis?.() ?? 0))
@@ -491,43 +465,32 @@ export const FirestoreService = {
 
   async registrarTurno(data: {
     operarioId: string
+    grifoId: string
     tipo: 'entrada' | 'salida'
     lat?: number
     lng?: number
   }): Promise<string> {
-    const ref = await addDoc(collection(db, 'turnos'), {
-      ...data,
-      timestamp: serverTimestamp(),
-    })
+    const ref = await addDoc(collection(db, 'turnos'), { ...sinUndefined(data), timestamp: serverTimestamp() })
     return ref.id
   },
 
-  async getUltimoTurno(operarioId: string): Promise<{ id: string; tipo: 'entrada' | 'salida'; timestamp: Timestamp } | null> {
-    const q = query(collection(db, 'turnos'), where('operarioId', '==', operarioId))
-    const snap = await getDocs(q)
+  async getUltimoTurno(operarioId: string): Promise<{ id: string; tipo: 'entrada' | 'salida'; grifoId?: string; timestamp: Timestamp } | null> {
+    const snap = await getDocs(query(collection(db, 'turnos'), where('operarioId', '==', operarioId)))
     if (snap.empty) return null
-    const ordenados = snap.docs
-      .map(d => ({ id: d.id, ...d.data() } as { id: string; tipo: 'entrada' | 'salida'; timestamp: Timestamp }))
-      .sort((a, b) => (b.timestamp?.toMillis?.() ?? 0) - (a.timestamp?.toMillis?.() ?? 0))
-    return ordenados[0]
+    return snap.docs
+      .map(d => ({ id: d.id, ...d.data() } as { id: string; tipo: 'entrada' | 'salida'; grifoId?: string; timestamp: Timestamp }))
+      .sort((a, b) => (b.timestamp?.toMillis?.() ?? 0) - (a.timestamp?.toMillis?.() ?? 0))[0]
   },
 
-  // --- Grupos methods ---
+  // ─────────────────────────── Grupos ───────────────────────────
   async crearGrupo(data: {
     nombre: string
     tipo: 'familiar' | 'empresa' | 'empresarial'
     titularUid: string
     titularNombre: string
   }): Promise<string> {
-    const ref = await addDoc(collection(db, 'grupos'), {
-      ...data,
-      placas: [],
-      puntosPool: 0,
-      createdAt: serverTimestamp(),
-    })
-    // Link group to user
-    const userRef = doc(db, 'users', data.titularUid)
-    await updateDoc(userRef, { grupoId: ref.id })
+    const ref = await addDoc(collection(db, 'grupos'), { ...data, placas: [], puntosPool: 0, createdAt: serverTimestamp() })
+    await updateDoc(doc(db, 'users', data.titularUid), { grupoId: ref.id })
     return ref.id
   },
 
@@ -551,14 +514,11 @@ export const FirestoreService = {
     const grupoRef = doc(db, 'grupos', grupoId)
     const snap = await getDoc(grupoRef)
     if (!snap.exists()) throw new Error('Grupo no encontrado')
-    const data = snap.data()
-    const placas: { placa: string; alias: string }[] = data.placas ?? []
+    const placas: { placa: string; alias: string }[] = snap.data().placas ?? []
     placas.push({ placa: normalizarPlaca(placa) ?? placa.toUpperCase(), alias })
     await updateDoc(grupoRef, { placas })
-    // Also register in /placas collection
     await this.registrarPlaca(placa, uid, nombre)
-    const placaRef = doc(db, 'placas', normalizarPlaca(placa) ?? placa.toUpperCase())
-    await updateDoc(placaRef, { grupoId, alias })
+    await updateDoc(doc(db, 'placas', normalizarPlaca(placa) ?? placa.toUpperCase()), { grupoId, alias })
   },
 
   async eliminarPlacaGrupo(grupoId: string, placa: string): Promise<void> {
@@ -567,7 +527,6 @@ export const FirestoreService = {
     if (!snap.exists()) throw new Error('Grupo no encontrado')
     const placas: { placa: string; alias: string }[] = snap.data().placas ?? []
     await updateDoc(grupoRef, { placas: placas.filter(p => p.placa !== placa) })
-    // Se borra también del índice global para que el operario ya no la encuentre
     await deleteDoc(doc(db, 'placas', normalizarPlaca(placa) ?? placa))
   },
 
@@ -577,20 +536,14 @@ export const FirestoreService = {
     return userSnap.data().grupoId ?? null
   },
 
-  // --- Historial de idas a grifos ---
+  // ─────────────────────────── Historial de idas ───────────────────────────
   async registrarIda(uid: string, data: IdaData): Promise<string> {
-    // Firestore no acepta campos undefined: se eliminan antes de guardar
-    const limpio = Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined))
-    const ref = await addDoc(collection(db, 'users', uid, 'idas'), {
-      ...limpio,
-      createdAt: serverTimestamp(),
-    })
+    const ref = await addDoc(collection(db, 'users', uid, 'idas'), { ...sinUndefined(data), createdAt: serverTimestamp() })
     return ref.id
   },
 
   async getIdas(uid: string): Promise<Ida[]> {
-    const q = query(collection(db, 'users', uid, 'idas'), orderBy('createdAt', 'desc'))
-    const snap = await getDocs(q)
+    const snap = await getDocs(query(collection(db, 'users', uid, 'idas'), orderBy('createdAt', 'desc')))
     return snap.docs.map(d => ({ id: d.id, ...d.data() } as Ida))
   },
 }

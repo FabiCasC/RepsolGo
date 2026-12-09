@@ -8,6 +8,7 @@ import {
   collection, getDocs, addDoc, query, orderBy, serverTimestamp, doc, getDoc,
 } from '@firebase/firestore';
 import { db } from '@/src/lib/firebase';
+import { FirestoreService } from '@/src/services/firestore.service';
 
 type GrifoFirestore = {
   id: string;
@@ -94,23 +95,11 @@ export default function RankingGrifosScreen() {
     }
     setEnviandoVoto(true);
     try {
-      await addDoc(collection(db, 'grifos', grifoId, 'votos'), {
-        uid: user.id,
+      // Un voto por usuario (grifos/{id}/votos/{uid}) y promedio recalculado en el servicio
+      await FirestoreService.votarGrifo(user.id, grifoId, {
         limpieza: voto.limpieza,
         atencion: voto.atencion,
         velocidad: voto.velocidad,
-        timestamp: serverTimestamp(),
-      });
-      // Recalcular promedio del grifo
-      const votosSnap = await getDocs(collection(db, 'grifos', grifoId, 'votos'));
-      const todos = votosSnap.docs.map(d => d.data());
-      const avg = (campo: string) => todos.reduce((s, v) => s + (v[campo] || 0), 0) / todos.length;
-      const { updateDoc } = await import('firebase/firestore');
-      await updateDoc(doc(db, 'grifos', grifoId), {
-        limpieza: parseFloat(avg('limpieza').toFixed(2)),
-        atencion: parseFloat(avg('atencion').toFixed(2)),
-        velocidad: parseFloat(avg('velocidad').toFixed(2)),
-        votos: todos.length,
       });
       setVotando(null);
       Alert.alert('¡Gracias!', 'Tu calificación fue registrada.');

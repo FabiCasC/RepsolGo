@@ -86,6 +86,7 @@ export default function OperarioLayout() {
           tabBarIcon: ({ color }) => <UserIcon color={color} />,
         }}
       />
+      <Tabs.Screen name="precios" options={{ href: null }} />
     </Tabs>
   )
 }

@@ -16,9 +16,9 @@ export interface BoletaSunat {
 
 const TIPOS: Record<string, string> = { '01': 'Factura', '03': 'Boleta de venta' }
 
-/** 1 punto por cada sol del total del comprobante */
-export function calcularPuntos(total: number): number {
-  return Math.max(0, Math.floor(total))
+/** Puntos = total del comprobante × puntosPorSol (regla guardada en config/app) */
+export function calcularPuntos(total: number, puntosPorSol = 1): number {
+  return Math.max(0, Math.floor(total * puntosPorSol))
 }
 
 export function nombreTipo(tipo: string): string {

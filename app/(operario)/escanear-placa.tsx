@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   View,
   Text,
@@ -16,6 +16,9 @@ import { Colors } from '../../src/constants/colors'
 import { Button } from '../../src/components/ui/Button'
 import { FirestoreService, normalizarPlaca } from '../../src/services/firestore.service'
 import { useAuthStore } from '../../src/store/auth.store'
+import { CatalogoService } from '../../src/services/catalogo.service'
+import { useGrifoOperario } from '../../src/hooks/useGrifoOperario'
+import type { Combustible } from '../../src/types'
 
 type ScanState = 'processing' | 'manual' | 'found' | 'notfound' | 'confirm'
 
@@ -29,9 +32,32 @@ export default function EscanearPlacaScreen() {
   const [state, setState] = useState<ScanState>('manual')
   const [placaManual, setPlacaManual] = useState('')
   const [cliente, setCliente] = useState<ClienteEncontrado | null>(null)
-  const [puntos, setPuntos] = useState('120')
+  const [monto, setMonto] = useState('')
+  const [litros, setLitros] = useState('')
+  const [combustibles, setCombustibles] = useState<Combustible[]>([])
+  const [combustibleId, setCombustibleId] = useState<string | null>(null)
+  const [puntosPorSol, setPuntosPorSol] = useState(1)
   const [confirming, setConfirming] = useState(false)
   const user = useAuthStore(s => s.user)
+  const { grifo } = useGrifoOperario()
+
+  // Catálogo de combustibles y regla de puntos desde Firestore (combustibles, config/app)
+  useEffect(() => {
+    Promise.all([CatalogoService.combustibles(), CatalogoService.config()])
+      .then(([cs, cfg]) => { setCombustibles(cs); setPuntosPorSol(cfg.puntosPorSol) })
+      .catch(() => Alert.alert('Error', 'No se pudo cargar el catálogo de combustibles.'))
+  }, [])
+
+  // Solo se ofrecen los combustibles que vende el grifo del operario
+  const opciones = grifo?.combustibles?.length
+    ? combustibles.filter(c => grifo.combustibles.includes(c.id))
+    : combustibles
+  const montoNum = parseFloat(monto.replace(',', '.'))
+  const pts = isNaN(montoNum) ? 0 : Math.floor(montoNum * puntosPorSol)
+
+  function reiniciar() {
+    setCliente(null); setMonto(''); setLitros(''); setCombustibleId(null); setState('manual')
+  }
 
   async function buscarCliente(placaIngresada: string) {
     const placa = normalizarPlaca(placaIngresada)
@@ -57,25 +83,42 @@ export default function EscanearPlacaScreen() {
 
   async function handleAcreditar() {
     if (!cliente || !user) return
-    const pts = parseInt(puntos, 10)
-    if (isNaN(pts) || pts <= 0) {
-      Alert.alert('Error', 'Ingresa un número de puntos válido.')
+    if (!grifo) {
+      Alert.alert('Elige tu grifo', 'Primero asigna tu grifo en "Registro de turno".')
       return
     }
+    if (!combustibleId) {
+      Alert.alert('Combustible', 'Selecciona el combustible que se cargó.')
+      return
+    }
+    if (isNaN(montoNum) || montoNum <= 0 || pts <= 0) {
+      Alert.alert('Monto inválido', 'Ingresa el monto pagado en soles.')
+      return
+    }
+    const comb = combustibles.find(c => c.id === combustibleId)
+    const precio = grifo.precios?.[combustibleId]
+    const litrosNum = parseFloat(litros.replace(',', '.'))
+    const litrosTxt = !isNaN(litrosNum) && litrosNum > 0
+      ? litrosNum.toFixed(2)
+      : precio ? (montoNum / precio).toFixed(2) : '—'
     setConfirming(true)
     try {
-      await FirestoreService.acreditarPuntosCliente(cliente.uid, pts, {
-        grifoNombre: 'Repsol Javier Prado',
+      await FirestoreService.acreditarPuntosCliente(cliente.uid, {
+        grifoId: grifo.id,
+        grifoNombre: grifo.nombre,
         fecha: new Date().toLocaleDateString('es-PE'),
-        litros: '—',
-        monto: '—',
-        combustible: '95 oct',
+        litros: litrosTxt,
+        monto: `S/ ${montoNum.toFixed(2)}`,
+        total: montoNum,
+        combustible: comb?.nombre ?? combustibleId,
+        combustibleId,
         puntos: pts,
+        operarioId: user.id,
       })
       Alert.alert(
         '¡Puntos acreditados!',
         `+${pts} puntos acreditados a ${cliente.nombre}`,
-        [{ text: 'OK', onPress: () => { setCliente(null); setPuntos('120'); setState('manual') } }]
+        [{ text: 'OK', onPress: reiniciar }]
       )
     } catch (err) {
       Alert.alert('Error', 'No se pudieron acreditar los puntos.')
@@ -144,7 +187,7 @@ export default function EscanearPlacaScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => { setCliente(null); setState('manual') }} style={styles.backBtn}>
+        <TouchableOpacity onPress={reiniciar} style={styles.backBtn}>
           <Text style={styles.backArrow}>←</Text>
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Cliente encontrado</Text>
@@ -163,28 +206,53 @@ export default function EscanearPlacaScreen() {
         </View>
 
         <View style={styles.puntosSection}>
-          <Text style={styles.puntosLabel}>Puntos a acreditar</Text>
+          <Text style={styles.puntosLabel}>Combustible</Text>
+          <View style={styles.chips}>
+            {opciones.map(c => (
+              <TouchableOpacity
+                key={c.id}
+                style={[styles.chip, combustibleId === c.id && styles.chipActivo]}
+                onPress={() => setCombustibleId(c.id)}
+              >
+                <Text style={[styles.chipText, combustibleId === c.id && styles.chipTextActivo]}>{c.nombre}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          <Text style={styles.puntosLabel}>Monto pagado (S/)</Text>
           <TextInput
             style={styles.puntosInput}
-            value={puntos}
-            onChangeText={setPuntos}
-            keyboardType="number-pad"
-            maxLength={6}
+            value={monto}
+            onChangeText={setMonto}
+            keyboardType="decimal-pad"
+            maxLength={8}
+            placeholder="0.00"
             placeholderTextColor={Colors.textMuted}
           />
-          <Text style={styles.puntosHint}>Ingresa los puntos según el monto de combustible cargado</Text>
+          <Text style={[styles.puntosLabel, { marginTop: 14 }]}>Litros (opcional)</Text>
+          <TextInput
+            style={styles.puntosInput}
+            value={litros}
+            onChangeText={setLitros}
+            keyboardType="decimal-pad"
+            maxLength={7}
+            placeholder="0.00"
+            placeholderTextColor={Colors.textMuted}
+          />
+          <Text style={styles.puntosHint}>
+            {puntosPorSol} punto{puntosPorSol === 1 ? '' : 's'} por cada S/ 1 · Grifo: {grifo?.nombre ?? 'sin asignar'}
+          </Text>
         </View>
 
         <View style={styles.actions}>
           <Button
-            label={confirming ? 'Acreditando...' : `Acreditar ${puntos} puntos`}
+            label={confirming ? 'Acreditando...' : `Acreditar ${pts} puntos`}
             onPress={handleAcreditar}
             fullWidth
             style={styles.acreditarBtn}
           />
           <Button
             label="Cancelar"
-            onPress={() => { setCliente(null); setState('manual') }}
+            onPress={reiniciar}
             variant="outline"
             fullWidth
           />
@@ -315,6 +383,11 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.white,
   },
   puntosHint: { fontSize: 12, color: Colors.textSecondary, marginTop: 8, textAlign: 'center' },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 },
+  chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, borderWidth: 1.5, borderColor: Colors.border, backgroundColor: Colors.white },
+  chipActivo: { borderColor: Colors.orange, backgroundColor: Colors.orange },
+  chipText: { fontSize: 13, fontWeight: '600', color: Colors.textPrimary },
+  chipTextActivo: { color: Colors.white },
   actions: { paddingHorizontal: 20, gap: 12 },
   acreditarBtn: {},
 })

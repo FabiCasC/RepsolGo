@@ -1,4 +1,5 @@
-import React, { useState, useRef } from 'react'
+import React, { useState, useRef, useEffect } from 'react'
+import * as Location from 'expo-location'
 import {
   View,
   Text,
@@ -18,6 +19,8 @@ import { Colors } from '../../src/constants/colors'
 import { Button } from '../../src/components/ui/Button'
 import { FirestoreService } from '../../src/services/firestore.service'
 import { useAuthStore } from '../../src/store/auth.store'
+import { CatalogoService } from '../../src/services/catalogo.service'
+import type { Combustible, Grifo } from '../../src/types'
 import {
   parsearQrSunat,
   calcularPuntos,
@@ -55,13 +58,15 @@ function IcoCheckCircle({ color = '#16A34A', size = 36 }: { color?: string; size
 
 type EscanearState = 'camera' | 'manual' | 'result' | 'saving' | 'confirmed' | 'error'
 
-const COMBUSTIBLES = ['90 oct', '95 oct', '97 oct', 'Diésel', 'GLP']
 
 export default function EscanearScreen() {
   const [permission, requestPermission] = useCameraPermissions()
   const [state, setState] = useState<EscanearState>('camera')
   const [boleta, setBoleta] = useState<BoletaSunat | null>(null)
-  const [combustible, setCombustible] = useState('95 oct')
+  const [combustible, setCombustible] = useState<string | null>(null)
+  const [combustibles, setCombustibles] = useState<Combustible[]>([])
+  const [puntosPorSol, setPuntosPorSol] = useState(1)
+  const [grifoCercano, setGrifoCercano] = useState<Grifo | null>(null)
   const [litros, setLitros] = useState('')
   const [errorMsg, setErrorMsg] = useState<string>('')
   const [puntosAcreditados, setPuntosAcreditados] = useState<number>(0)
@@ -70,6 +75,35 @@ export default function EscanearScreen() {
   const leyendo = useRef(false)   // evita procesar el mismo QR varias veces seguidas
 
   const user = useAuthStore(s => s.user)
+
+  // Catálogo (combustibles) y regla de puntos (config/app) desde Firestore
+  useEffect(() => {
+    Promise.all([CatalogoService.combustibles(), CatalogoService.config()])
+      .then(([cs, cfg]) => { setCombustibles(cs); setPuntosPorSol(cfg.puntosPorSol) })
+      .catch(() => {})
+  }, [])
+
+  // Al tener una boleta, se busca el grifo Repsol donde está el cliente (radio config.radioGrifoBoletaMetros)
+  useEffect(() => {
+    if (state !== 'result') return
+    ;(async () => {
+      try {
+        const { status } = await Location.getForegroundPermissionsAsync()
+        if (status !== 'granted') return
+        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
+        const cfg = await CatalogoService.config()
+        const cerca = await FirestoreService.getGrifosCercanos(
+          { latitude: loc.coords.latitude, longitude: loc.coords.longitude },
+          cfg.radioGrifoBoletaMetros,
+        )
+        setGrifoCercano(cerca[0] ?? null)
+      } catch { setGrifoCercano(null) }
+    })()
+  }, [state])
+
+  const opcionesComb = grifoCercano?.combustibles?.length
+    ? combustibles.filter(c => grifoCercano.combustibles.includes(c.id))
+    : combustibles
 
   if (!permission) {
     return <View style={styles.loadingContainer} />
@@ -121,15 +155,23 @@ export default function EscanearScreen() {
       setState('error')
       return
     }
-    const puntos = calcularPuntos(boleta.total)
+    if (!combustible) {
+      Alert.alert('Combustible', 'Selecciona el combustible que cargaste.')
+      return
+    }
+    const puntos = calcularPuntos(boleta.total, puntosPorSol)
+    const comb = combustibles.find(c => c.id === combustible)
     setState('saving')
     try {
       await FirestoreService.registrarCargaConBoleta(user.id, idBoleta(boleta), {
-        grifoNombre: `Grifo Repsol · RUC ${boleta.ruc}`,
+        grifoId: grifoCercano?.id ?? null,
+        grifoNombre: grifoCercano?.nombre ?? `Grifo Repsol · RUC ${boleta.ruc}`,
         fecha: boleta.fecha,
         litros: litros.trim() || '—',
         monto: `S/${boleta.total.toFixed(2)}`,
-        combustible,
+        total: boleta.total,
+        combustible: comb?.nombre ?? combustible,
+        combustibleId: combustible,
         puntos,
       })
       // Refresca puntos y nivel desde Firestore (sin sobrescribir el total del servidor)
@@ -295,7 +337,7 @@ export default function EscanearScreen() {
   }
 
   // Estado: resultado / confirmación
-  const puntos = boleta ? calcularPuntos(boleta.total) : 0
+  const puntos = boleta ? calcularPuntos(boleta.total, puntosPorSol) : 0
   return (
     <SafeAreaView style={styles.resultContainer} edges={['top', 'bottom']}>
       <ScrollView contentContainerStyle={styles.resultContent} keyboardShouldPersistTaps="handled">
@@ -318,15 +360,19 @@ export default function EscanearScreen() {
             <Text style={styles.boletaValue}>{boleta?.ruc}</Text>
           </View>
           <View style={styles.boletaRow}>
+            <Text style={styles.boletaLabel}>Grifo</Text>
+            <Text style={styles.boletaValue} numberOfLines={1}>{grifoCercano?.nombre ?? 'No detectado'}</Text>
+          </View>
+          <View style={styles.boletaRow}>
             <Text style={styles.boletaLabel}>Monto total</Text>
             <Text style={styles.boletaValueBig}>S/ {boleta?.total.toFixed(2)}</Text>
           </View>
 
           <Text style={[styles.boletaLabel, { marginTop: 4, marginBottom: 8 }]}>Combustible</Text>
           <View style={styles.chips}>
-            {COMBUSTIBLES.map(c => (
-              <TouchableOpacity key={c} onPress={() => setCombustible(c)} style={[styles.chip, combustible === c && styles.chipActivo]}>
-                <Text style={[styles.chipText, combustible === c && styles.chipTextActivo]}>{c}</Text>
+            {opcionesComb.map(c => (
+              <TouchableOpacity key={c.id} onPress={() => setCombustible(c.id)} style={[styles.chip, combustible === c.id && styles.chipActivo]}>
+                <Text style={[styles.chipText, combustible === c.id && styles.chipTextActivo]}>{c.nombre}</Text>
               </TouchableOpacity>
             ))}
           </View>

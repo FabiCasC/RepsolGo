@@ -1,8 +1,10 @@
-export type UserRole = 'cliente' | 'operario'
+// ─── Modelos del dominio RepsolGo (coinciden con las colecciones de Firestore) ───
 
+export type UserRole = 'cliente' | 'operario'
 
 export type NivelFidelizacion = 'Bronce' | 'Plata' | 'Oro' | 'Platino' | 'Diamante'
 
+/** users/{uid} */
 export interface User {
   id: string
   nombre: string
@@ -12,26 +14,80 @@ export interface User {
   puntos: number
   nivel: NivelFidelizacion
   avatar?: string
+  grupoId?: string
+  /** Solo operarios: grifo donde trabaja (grifos/{grifoId}) */
+  grifoId?: string
 }
 
+/** grifos/{grifoId} — estaciones reales de OpenStreetMap */
 export interface Grifo {
   id: string
   nombre: string
   direccion: string
+  distrito: string
   latitude: number
   longitude: number
-  precios: PrecioCombustible[]
-  tiempoEspera: string
+  /** Geohash (precisión 9) para buscar grifos cercanos */
+  geohash: string
+  /** Ids de la colección combustibles que vende */
+  combustibles: string[]
+  /** Precio por galón en soles, por combustible. Lo actualiza el operario del grifo */
+  precios: Record<string, number>
+  preciosActualizadosEn?: { toMillis: () => number } | null
   abierto24h: boolean
-  distancia: string
+  horario: string
+  tienda: boolean
+  operador: string
+  limpieza: number
+  atencion: number
+  velocidad: number
+  votos: number
+  /** Calculados en el dispositivo (no se guardan) */
+  distancia?: string
+  distanciaMetros?: number
   esFavorito?: boolean
 }
 
-export interface PrecioCombustible {
-  tipo: string
-  precio: number
+/** combustibles/{id} */
+export interface Combustible {
+  id: string
+  nombre: string
+  tipo: 'gasohol' | 'diesel' | 'gas'
+  orden: number
+  /** kg de CO₂ emitidos por litro (huella de carbono) */
+  factorCO2: number
 }
 
+export interface Compensacion {
+  id: string
+  nombre: string
+  descripcion: string
+  puntos: number
+  icono: string
+  orden: number
+  activo: boolean
+}
+
+/** niveles/{id} */
+export interface Nivel {
+  id: NivelFidelizacion
+  nombre: NivelFidelizacion
+  orden: number
+  puntosMin: number
+  puntosMax: number | null
+  beneficios: string[]
+  color: string
+}
+
+/** config/app */
+export interface ConfigApp {
+  puntosPorSol: number
+  radioCercaniaMetros: number
+  radioRutaMetros: number
+  radioGrifoBoletaMetros: number
+}
+
+/** Movimiento mostrado en el historial de puntos (derivado de users/{uid}/cargas) */
 export interface Punto {
   id: string
   fecha: string
@@ -42,6 +98,7 @@ export interface Punto {
   badge?: string
 }
 
+/** canjes/{id} — catálogo de premios */
 export interface Canje {
   id: string
   nombre: string
@@ -49,12 +106,17 @@ export interface Canje {
   puntos: number
   icono: string
   categoria: 'combustible' | 'tienda' | 'descuento' | 'voucher'
+  activo?: boolean
 }
 
+export type TipoReto = 'cargas_mes' | 'cargas_madrugada' | 'grifos_distintos' | 'gasto_mes'
+
+/** retos/{id} (catálogo) + users/{uid}/retos/{id} (progreso del usuario) */
 export interface Reto {
   id: string
   titulo: string
   descripcion: string
+  tipo?: TipoReto
   progreso: number
   meta: number
   puntos: number
@@ -65,6 +127,11 @@ export interface Reto {
   color: string
 }
 
+export type CriterioInsignia =
+  | 'cargas_total' | 'grifos_distintos' | 'cargas_madrugada'
+  | 'puntos_total' | 'retos_completados' | 'canjes_total' | 'dias_antiguedad'
+
+/** insignias/{id} (catálogo) + users/{uid}/insignias/{id} (obtenidas) */
 export interface Badge {
   id: string
   nombre: string
@@ -72,4 +139,6 @@ export interface Badge {
   icono: string
   ganado: boolean
   color?: string
+  criterio?: CriterioInsignia
+  valor?: number
 }

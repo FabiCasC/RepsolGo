@@ -6,22 +6,19 @@ import { Colors } from '@/src/constants/colors';
 import { FirestoreService, type CargaData } from '@/src/services/firestore.service';
 import { useAuthStore } from '@/src/store/auth.store';
 
-const COMBUSTIBLES: Record<string, number> = {
-  '90 Oct': 2.31,
-  '95 Oct': 2.31,
-  '97 Oct': 2.31,
-  'Diesel B5': 2.68,
-};
-
-const COMPENSACIONES = [
-  { id: '1', nombre: 'Siembra 1 árbol', puntos: 500, descripcion: 'Absorbe ~21 kg CO₂/año', icono: 'tree' },
-  { id: '2', nombre: 'Energía solar x1 día', puntos: 300, descripcion: 'Evita 2 kg CO₂', icono: 'sun' },
-  { id: '3', nombre: 'Certificado verde', puntos: 1000, descripcion: 'Offset 10 kg CO₂', icono: 'leaf' },
-];
+import { CatalogoService } from '@/src/services/catalogo.service';
+import type { Combustible, Compensacion } from '@/src/types';
 
 type HistorialMes = { mes: string; litros: number; tipo: string; co2: number };
 
-function agruparPorMes(cargas: (CargaData & { id: string })[]): HistorialMes[] {
+// Factor de emisión del combustible de la carga (colección combustibles, campo factorCO2)
+function factorDe(c: CargaData, combustibles: Combustible[]): number {
+  const comb = combustibles.find(x => x.id === c.combustibleId)
+    ?? combustibles.find(x => x.nombre.toLowerCase() === (c.combustible ?? '').toLowerCase());
+  return comb?.factorCO2 ?? 0;
+}
+
+function agruparPorMes(cargas: (CargaData & { id: string })[], combustibles: Combustible[]): HistorialMes[] {
   const mapa: Record<string, { litros: number; tipo: string; co2: number }> = {};
   for (const c of cargas) {
     // fecha puede ser "DD/MM/YYYY" o string libre
@@ -34,7 +31,7 @@ function agruparPorMes(cargas: (CargaData & { id: string })[]): HistorialMes[] {
       clave = `${nombres[mes - 1]} ${año}`;
     }
     const litros = parseFloat(c.litros.replace('L', '').trim()) || 0;
-    const factor = COMBUSTIBLES[c.combustible] ?? 2.31;
+    const factor = factorDe(c, combustibles);
     if (!mapa[clave]) mapa[clave] = { litros: 0, tipo: c.combustible, co2: 0 };
     mapa[clave].litros += litros;
     mapa[clave].co2 += litros * factor;
@@ -51,16 +48,22 @@ export default function HuellaCarbonoScreen() {
   const [cargando, setCargando] = useState(true);
   const [puntos, setPuntos] = useState(0);
   const [canjeando, setCanjeando] = useState<string | null>(null);
+  const [combustibles, setCombustibles] = useState<Combustible[]>([]);
+  const [compensaciones, setCompensaciones] = useState<Compensacion[]>([]);
 
   const cargarDatos = useCallback(async () => {
     if (!user) return;
     setCargando(true);
     try {
-      const [cargas, balance] = await Promise.all([
+      const [cargas, balance, combs, comps] = await Promise.all([
         FirestoreService.getCargas(user.id),
         FirestoreService.getBalance(user.id),
+        CatalogoService.combustibles(),
+        CatalogoService.compensaciones(),
       ]);
-      setHistorial(agruparPorMes(cargas));
+      setCombustibles(combs);
+      setCompensaciones(comps);
+      setHistorial(agruparPorMes(cargas, combs));
       setPuntos(balance.total);
     } catch (e) {
       console.error('Error cargando huella:', e);
@@ -71,7 +74,7 @@ export default function HuellaCarbonoScreen() {
 
   useEffect(() => { cargarDatos(); }, [cargarDatos]);
 
-  async function handleCanjear(item: typeof COMPENSACIONES[0]) {
+  async function handleCanjear(item: Compensacion) {
     if (!user || puntos < item.puntos) return;
     setCanjeando(item.id);
     try {
@@ -167,10 +170,10 @@ export default function HuellaCarbonoScreen() {
 
             <View style={s.section}>
               <Text style={s.sectionTitle}>Factor por combustible</Text>
-              {Object.entries(COMBUSTIBLES).map(([tipo, factor]) => (
-                <View key={tipo} style={s.factorRow}>
-                  <Text style={s.factorNombre}>{tipo}</Text>
-                  <Text style={s.factorVal}>{factor} kg CO₂/litro</Text>
+              {combustibles.map(c => (
+                <View key={c.id} style={s.factorRow}>
+                  <Text style={s.factorNombre}>{c.nombre}</Text>
+                  <Text style={s.factorVal}>{c.factorCO2} kg CO₂/litro</Text>
                 </View>
               ))}
             </View>
@@ -196,7 +199,7 @@ export default function HuellaCarbonoScreen() {
               Canjea tus puntos Repsol por acciones de compensación ambiental
             </Text>
 
-            {COMPENSACIONES.map(item => (
+            {compensaciones.map(item => (
               <View key={item.id} style={s.compCard}>
                 <Text style={s.compIco}>{item.icono}</Text>
                 <View style={s.compInfo}>

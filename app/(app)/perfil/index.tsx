@@ -120,11 +120,7 @@ export default function PerfilScreen() {
     if (!user?.id) return;
     const uid = user.id;
     FirestoreService.getBalance(uid).then(bal => {
-      setStats(prev => ({ ...prev, puntos: bal.total, cargas: bal.cargas }));
-    }).catch(() => {});
-    FirestoreService.getRetos(uid).then((retosData: any[]) => {
-      const ganados = retosData.filter((r: any) => r.completado === true).length;
-      setStats(prev => ({ ...prev, retos: ganados }));
+      setStats({ puntos: bal.total, cargas: bal.cargas, retos: bal.retosCompletados });
     }).catch(() => {});
   }, [user?.id]);
 

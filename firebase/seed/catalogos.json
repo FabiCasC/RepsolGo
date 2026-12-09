@@ -1,0 +1,53 @@
+{
+  "config": {
+    "app": { "puntosPorSol": 1, "radioCercaniaMetros": 15000, "radioRutaMetros": 15000, "radioGrifoBoletaMetros": 500, "moneda": "PEN", "version": "1.0.0" }
+  },
+  "combustibles": {
+    "G84": { "nombre": "Gasohol 84", "tipo": "gasohol", "orden": 1, "factorCO2": 2.31 },
+    "G90": { "nombre": "Gasohol 90", "tipo": "gasohol", "orden": 2, "factorCO2": 2.31 },
+    "G95": { "nombre": "Gasohol 95", "tipo": "gasohol", "orden": 3, "factorCO2": 2.31 },
+    "G97": { "nombre": "Gasohol 97", "tipo": "gasohol", "orden": 4, "factorCO2": 2.31 },
+    "G98": { "nombre": "Gasohol 98", "tipo": "gasohol", "orden": 5, "factorCO2": 2.31 },
+    "DB5": { "nombre": "Diésel B5", "tipo": "diesel", "orden": 6, "factorCO2": 2.68 },
+    "GLP": { "nombre": "GLP", "tipo": "gas", "orden": 7, "factorCO2": 1.51 },
+    "GNV": { "nombre": "GNV", "tipo": "gas", "orden": 8, "factorCO2": 1.96 }
+  },
+  "niveles": {
+    "Bronce":   { "nombre": "Bronce",   "orden": 1, "puntosMin": 0,     "puntosMax": 999,  "color": "#CD7F32", "beneficios": ["Acumula 1 punto por cada S/ 1", "Acceso al catálogo de canjes"] },
+    "Plata":    { "nombre": "Plata",    "orden": 2, "puntosMin": 1000,  "puntosMax": 2999, "color": "#9CA3AF", "beneficios": ["Todo lo de Bronce", "Retos mensuales con bonificación"] },
+    "Oro":      { "nombre": "Oro",      "orden": 3, "puntosMin": 3000,  "puntosMax": 4999, "color": "#F59E0B", "beneficios": ["Todo lo de Plata", "Canjes de tienda Repshop"] },
+    "Platino":  { "nombre": "Platino",  "orden": 4, "puntosMin": 5000,  "puntosMax": 9999, "color": "#6B7280", "beneficios": ["Todo lo de Oro", "Canjes de combustible"] },
+    "Diamante": { "nombre": "Diamante", "orden": 5, "puntosMin": 10000, "puntosMax": null, "color": "#0EA5E9", "beneficios": ["Todo lo de Platino", "Prioridad en promociones"] }
+  },
+  "canjes": {
+    "cafe_repshop":      { "nombre": "Café americano", "descripcion": "Un café americano en la tienda Repshop", "puntos": 300, "icono": "store", "categoria": "tienda", "activo": true },
+    "snack_repshop":     { "nombre": "Snack Repshop", "descripcion": "Un snack a elección en la tienda Repshop", "puntos": 400, "icono": "store", "categoria": "tienda", "activo": true },
+    "lavado_basico":     { "nombre": "Lavado exterior", "descripcion": "Lavado exterior básico del vehículo", "puntos": 1200, "icono": "car", "categoria": "voucher", "activo": true },
+    "descuento_5":       { "nombre": "S/ 5 de descuento", "descripcion": "S/ 5 de descuento en tu próxima carga", "puntos": 500, "icono": "gift", "categoria": "descuento", "activo": true },
+    "descuento_10":      { "nombre": "S/ 10 de descuento", "descripcion": "S/ 10 de descuento en tu próxima carga", "puntos": 950, "icono": "gift", "categoria": "descuento", "activo": true },
+    "combustible_1gal":  { "nombre": "1 galón de combustible", "descripcion": "Un galón de Gasohol 90 o Diésel B5", "puntos": 1600, "icono": "fuel", "categoria": "combustible", "activo": true },
+    "combustible_5gal":  { "nombre": "5 galones de combustible", "descripcion": "Cinco galones de Gasohol 90 o Diésel B5", "puntos": 7500, "icono": "fuel", "categoria": "combustible", "activo": true },
+    "cambio_aceite":     { "nombre": "Cambio de aceite", "descripcion": "Mano de obra del cambio de aceite", "puntos": 3000, "icono": "car", "categoria": "voucher", "activo": true }
+  },
+  "retos": {
+    "cargador_constante": { "titulo": "Cargador constante", "descripcion": "Realiza 5 cargas este mes", "tipo": "cargas_mes", "meta": 5, "puntos": 300, "xp": 150, "icono": "bolt", "color": "#FF8200", "activo": true },
+    "madrugador":         { "titulo": "Madrugador", "descripcion": "Carga entre las 6 y 9 a. m. en 3 días distintos este mes", "tipo": "cargas_madrugada", "meta": 3, "puntos": 200, "xp": 100, "icono": "sunrise", "color": "#F59E0B", "activo": true },
+    "explorador":         { "titulo": "Explorador", "descripcion": "Carga en 3 grifos Repsol distintos este mes", "tipo": "grifos_distintos", "meta": 3, "puntos": 250, "xp": 120, "icono": "map", "color": "#0EA5E9", "activo": true },
+    "gran_consumidor":    { "titulo": "Gran consumidor", "descripcion": "Acumula S/ 500 en cargas este mes", "tipo": "gasto_mes", "meta": 500, "puntos": 400, "xp": 200, "icono": "zap", "color": "#22C55E", "activo": true }
+  },
+  "insignias": {
+    "pionero":    { "nombre": "Pionero", "descripcion": "Tu primera carga registrada", "icono": "rocket", "color": "#FF8200", "criterio": "cargas_total", "valor": 1, "orden": 1 },
+    "fiel":       { "nombre": "Cliente fiel", "descripcion": "10 cargas registradas", "icono": "heart", "color": "#E4002B", "criterio": "cargas_total", "valor": 10, "orden": 2 },
+    "explorador": { "nombre": "Explorador", "descripcion": "Cargaste en 5 grifos distintos", "icono": "map", "color": "#0EA5E9", "criterio": "grifos_distintos", "valor": 5, "orden": 3 },
+    "madrugador": { "nombre": "Madrugador", "descripcion": "Una carga entre las 6 y 9 a. m.", "icono": "sunrise", "color": "#F59E0B", "criterio": "cargas_madrugada", "valor": 1, "orden": 4 },
+    "platino":    { "nombre": "Platino", "descripcion": "Llegaste a 5 000 puntos", "icono": "diamond", "color": "#6B7280", "criterio": "puntos_total", "valor": 5000, "orden": 5 },
+    "reto_rey":   { "nombre": "Rey de los retos", "descripcion": "Completaste 10 retos", "icono": "crown", "color": "#8B5CF6", "criterio": "retos_completados", "valor": 10, "orden": 6 },
+    "ahorrador":  { "nombre": "Ahorrador", "descripcion": "Hiciste 5 canjes", "icono": "piggy", "color": "#22C55E", "criterio": "canjes_total", "valor": 5, "orden": 7 },
+    "estrella":   { "nombre": "Estrella", "descripcion": "Un año en RepsolGo", "icono": "star", "color": "#F59E0B", "criterio": "dias_antiguedad", "valor": 365, "orden": 8 }
+  },
+  "compensaciones": {
+    "arbol":       { "nombre": "Siembra 1 árbol", "descripcion": "Un árbol absorbe unos 21 kg de CO₂ al año", "puntos": 500, "icono": "🌳", "orden": 1, "activo": true },
+    "solar_dia":   { "nombre": "Energía solar por 1 día", "descripcion": "Evita unos 2 kg de CO₂", "puntos": 300, "icono": "☀️", "orden": 2, "activo": true },
+    "certificado": { "nombre": "Certificado verde", "descripcion": "Compensa 10 kg de CO₂", "puntos": 1000, "icono": "🍃", "orden": 3, "activo": true }
+  }
+}
