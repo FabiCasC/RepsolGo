@@ -44,7 +44,7 @@ function construirHtml(centro: PuntoMapa, zoom: number, interactivo: boolean): s
          color: #fff; font: bold 12px Arial, sans-serif; display: flex; align-items: center; justify-content: center;
          box-shadow: 0 2px 4px rgba(0,0,0,.35); }
   .pin.sel { background: #041E42; transform: scale(1.25); }
-  .pin.cerrado { background: #9CA3AF; }
+  .pin.h24 { box-shadow: 0 0 0 3px #22C55E, 0 2px 4px rgba(0,0,0,.35); }
   .yo { width: 16px; height: 16px; border-radius: 8px; background: #2563EB; border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(37,99,235,.25); }
   .ab { width: 24px; height: 24px; border-radius: 12px; color: #fff; font: bold 12px Arial; display: flex;
         align-items: center; justify-content: center; border: 2px solid #fff; box-shadow: 0 2px 4px rgba(0,0,0,.35); }
@@ -57,10 +57,21 @@ function construirHtml(centro: PuntoMapa, zoom: number, interactivo: boolean): s
     dragging: interactivo, touchZoom: interactivo, doubleClickZoom: interactivo,
     scrollWheelZoom: interactivo, boxZoom: interactivo, keyboard: interactivo, tap: interactivo
   }).setView([${centro.latitude}, ${centro.longitude}], ${zoom});
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-    maxZoom: 19, subdomains: 'abcd',
-    attribution: '&copy; OpenStreetMap &copy; CARTO'
+  // Mapas base gratuitos y sin API key: Esri World Street Map y, si falla, OpenStreetMap
+  var base = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+    maxZoom: 19, attribution: 'Tiles &copy; Esri &middot; &copy; OpenStreetMap'
   }).addTo(map);
+  var errores = 0, cambiado = false;
+  base.on('tileerror', function () {
+    errores++;
+    if (errores > 4 && !cambiado) {
+      cambiado = true;
+      map.removeLayer(base);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19, attribution: '&copy; OpenStreetMap'
+      }).addTo(map);
+    }
+  });
 
   var capa = L.layerGroup().addTo(map);
   function enviar(msg) { if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify(msg)); }
@@ -85,7 +96,7 @@ function construirHtml(centro: PuntoMapa, zoom: number, interactivo: boolean): s
     capa.clearLayers();
     var limites = [];
     (d.markers || []).forEach(function (m) {
-      var clase = 'pin' + (m.selected ? ' sel' : '') + (m.abierto24h === false ? ' cerrado' : '');
+      var clase = 'pin' + (m.selected ? ' sel' : '') + (m.abierto24h ? ' h24' : '');
       var icono = L.divIcon({ className: '', html: '<div class="' + clase + '">R</div>', iconSize: [26, 26], iconAnchor: [13, 13] });
       var mk = L.marker([m.latitude, m.longitude], { icon: icono }).addTo(capa);
       mk.on('click', function (e) { L.DomEvent.stopPropagation(e); enviar({ tipo: 'marker', id: m.id }); });

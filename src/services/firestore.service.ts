@@ -429,14 +429,25 @@ export const FirestoreService = {
   },
 
   /** El operario acredita una carga al cliente; los puntos se calculan con config.puntosPorSol */
-  async acreditarPuntosCliente(uid: string, cargaData: CargaData): Promise<void> {
-    // El operario solo puede crear la carga y tocar puntos/nivel del cliente (reglas);
-    // los retos e insignias los recalcula la app del cliente al abrir Retos o Puntos.
-    await addDoc(collection(db, 'users', uid, 'cargas'), {
-      ...sinUndefined({ ...cargaData, origen: 'operario' }),
-      createdAt: serverTimestamp(),
+  /**
+   * El operario acredita en caja la carga de un cliente (identificado por su placa).
+   * Registra el comprobante en boletas/{id} dentro de la misma transacción, así el cliente
+   * no puede volver a reclamar puntos escaneando esa misma boleta.
+   */
+  async acreditarPuntosCliente(uid: string, boletaId: string, cargaData: CargaData): Promise<void> {
+    const boletaRef = doc(db, 'boletas', boletaId)
+    const cargaRef = doc(collection(db, 'users', uid, 'cargas'))
+    await runTransaction(db, async tx => {
+      const existente = await tx.get(boletaRef)
+      if (existente.exists()) throw new Error('BOLETA_YA_REGISTRADA')
+      tx.set(boletaRef, {
+        uid, cargaId: cargaRef.id, puntos: cargaData.puntos, total: cargaData.total ?? null,
+        operarioId: cargaData.operarioId ?? null, createdAt: serverTimestamp(),
+      })
+      tx.set(cargaRef, { ...sinUndefined(cargaData), boletaId, origen: 'operario', createdAt: serverTimestamp() })
+      tx.update(doc(db, 'users', uid), { puntos: increment(cargaData.puntos) })
     })
-    await updateDoc(doc(db, 'users', uid), { puntos: increment(cargaData.puntos) })
+    // Los retos e insignias los recalcula la app del cliente al abrir Retos
     await this.recalcularNivel(uid)
   },
 

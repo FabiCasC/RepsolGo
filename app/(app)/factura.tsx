@@ -9,6 +9,8 @@ import {
   doc, updateDoc, collection, addDoc, serverTimestamp, getDocs, query, where
 } from '@firebase/firestore';
 import { db } from '@/src/lib/firebase';
+import { BotonAtras } from '@/src/components/ui/BotonAtras'
+import { IcoCheck } from '@/src/components/ui/Iconos'
 
 type TipoComprobante = 'boleta' | 'factura';
 type CargaConId = CargaData & { id: string; comprobante?: string };
@@ -80,6 +82,7 @@ export default function FacturaScreen() {
   return (
     <SafeAreaView style={s.safe}>
       <View style={s.header}>
+        <BotonAtras claro />
         <Text style={s.titulo}>Comprobante Electrónico</Text>
         <Text style={s.subtitulo}>Genera tu boleta o factura por cada carga</Text>
       </View>
@@ -110,7 +113,7 @@ export default function FacturaScreen() {
                 <View style={s.cargaBot}>
                   <Text style={s.cargaDetalle}>{c.litros} · {c.combustible}</Text>
                   {c.comprobante ? (
-                    <View style={s.compBadge}><Text style={s.compBadgeTxt}>✓ {c.comprobante}</Text></View>
+                    <View style={[s.compBadge, { flexDirection: 'row', alignItems: 'center', gap: 4 }]}><IcoCheck size={12} /><Text style={s.compBadgeTxt}>{c.comprobante}</Text></View>
                   ) : (
                     <View style={s.pendienteBadge}><Text style={s.pendienteBadgeTxt}>Pendiente</Text></View>
                   )}

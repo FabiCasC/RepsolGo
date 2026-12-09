@@ -377,13 +377,13 @@ export default function EscanearScreen() {
             ))}
           </View>
 
-          <Text style={[styles.boletaLabel, { marginTop: 12, marginBottom: 6 }]}>Galones (opcional)</Text>
+          <Text style={[styles.boletaLabel, { marginTop: 12, marginBottom: 6 }]}>Litros cargados (opcional)</Text>
           <TextInput
             style={styles.input}
             value={litros}
             onChangeText={setLitros}
             keyboardType="decimal-pad"
-            placeholder="Ej. 8.5"
+            placeholder="Ej. 30"
             placeholderTextColor={Colors.textMuted}
           />
 

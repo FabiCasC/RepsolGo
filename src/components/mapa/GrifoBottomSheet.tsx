@@ -9,6 +9,7 @@ import {
 } from 'react-native'
 import { Colors } from '../../constants/colors'
 import type { Grifo } from '../../types'
+import { IcoEstrella } from '../ui/Iconos'
 
 // Nombres cortos de los combustibles del catálogo (colección combustibles)
 const NOMBRES_COMBUSTIBLE: Record<string, string> = {
@@ -64,9 +65,7 @@ export function GrifoBottomSheet({ grifo, onClose, onToggleFavorito, onComoLlega
           </View>
         </View>
         <TouchableOpacity onPress={() => onToggleFavorito(grifo.id)} style={styles.starBtn}>
-          <Text style={[styles.star, grifo.esFavorito && styles.starActive]}>
-            {grifo.esFavorito ? '★' : '☆'}
-          </Text>
+          <IcoEstrella size={26} relleno={!!grifo.esFavorito} color={grifo.esFavorito ? '#FF8200' : '#9CA3AF'} />
         </TouchableOpacity>
       </View>
 

@@ -4,6 +4,8 @@ import { View, Text, StyleSheet } from 'react-native'
 import { Colors } from '../../src/constants/colors'
 import Svg, { Path, Circle, Polygon } from 'react-native-svg'
 import { AuthGuard } from '../../src/components/auth/AuthGuard'
+import { IcoEscanear } from '../../src/components/ui/Iconos'
+import { AvisoInvitaciones } from '../../src/components/grupo/AvisoInvitaciones'
 
 function MapIcon({ color }: { color: string }) {
   return (
@@ -57,6 +59,7 @@ function UserIcon({ color }: { color: string }) {
 export default function AppLayout() {
   return (
     <AuthGuard>
+      <AvisoInvitaciones />
       <Tabs
         screenOptions={{
           headerShown: false,
@@ -84,31 +87,6 @@ export default function AppLayout() {
           }}
         />
         <Tabs.Screen
-          name="puntos"
-          options={{
-            title: 'Puntos',
-            tabBarIcon: ({ color }) => <StarIcon color={color} />,
-          }}
-        />
-        <Tabs.Screen
-          name="escanear"
-          options={{
-            title: 'Escanear',
-            tabBarIcon: () => (
-              <View style={tabIconStyles.scanWrapper}>
-                <View style={tabIconStyles.scanButton}>
-                  <Text style={tabIconStyles.scanButtonText}>⊙</Text>
-                </View>
-              </View>
-            ),
-            tabBarLabelStyle: {
-              fontSize: 11,
-              fontWeight: '600',
-              color: Colors.orange,
-            },
-          }}
-        />
-        <Tabs.Screen
           name="viaje"
           options={{
             title: 'Viaje',
@@ -125,10 +103,28 @@ export default function AppLayout() {
           }}
         />
         <Tabs.Screen
-          name="retos"
+          name="escanear"
           options={{
-            title: 'Retos',
-            tabBarIcon: ({ color }) => <TrophyIcon color={color} />,
+            title: 'Escanear',
+            tabBarIcon: () => (
+              <View style={tabIconStyles.scanWrapper}>
+                <View style={tabIconStyles.scanButton}>
+                  <IcoEscanear size={26} color="#FFFFFF" />
+                </View>
+              </View>
+            ),
+            tabBarLabelStyle: {
+              fontSize: 11,
+              fontWeight: '600',
+              color: Colors.orange,
+            },
+          }}
+        />
+        <Tabs.Screen
+          name="puntos"
+          options={{
+            title: 'Puntos',
+            tabBarIcon: ({ color }) => <StarIcon color={color} />,
           }}
         />
         <Tabs.Screen
@@ -138,6 +134,7 @@ export default function AppLayout() {
             tabBarIcon: ({ color }) => <UserIcon color={color} />,
           }}
         />
+        <Tabs.Screen name="retos" options={{ href: null }} />
         <Tabs.Screen name="incidencias" options={{ href: null }} />
         <Tabs.Screen name="ranking" options={{ href: null }} />
         <Tabs.Screen name="huella" options={{ href: null }} />

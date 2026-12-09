@@ -8,6 +8,8 @@ import { useAuthStore } from '@/src/store/auth.store';
 
 import { CatalogoService } from '@/src/services/catalogo.service';
 import type { Combustible, Compensacion } from '@/src/types';
+import { BotonAtras } from '@/src/components/ui/BotonAtras'
+import { IcoArbol, IcoSol, IcoHoja, IcoInfo } from '@/src/components/ui/Iconos'
 
 type HistorialMes = { mes: string; litros: number; tipo: string; co2: number };
 
@@ -103,6 +105,7 @@ export default function HuellaCarbonoScreen() {
   return (
     <SafeAreaView style={s.safe}>
       <View style={s.header}>
+        <BotonAtras claro />
         <Text style={s.titulo}>Huella de Carbono</Text>
         <Text style={s.subtitulo}>Tu impacto ambiental personal</Text>
       </View>
@@ -124,6 +127,13 @@ export default function HuellaCarbonoScreen() {
           </View>
         ) : tab === 'huella' ? (
           <>
+            <View style={s.explica}>
+              <IcoInfo size={18} color="#1A6B3C" />
+              <Text style={s.explicaTxt}>
+                Tu huella se calcula sola con cada carga que registras (al escanear tu boleta o cuando el operario te acredita):
+                litros cargados × kg de CO₂ por litro del combustible. Indica los litros al registrar la carga para que se sume aquí.
+              </Text>
+            </View>
             {actual ? (
               <View style={s.heroBg}>
                 <View style={s.heroCard}>
@@ -201,7 +211,7 @@ export default function HuellaCarbonoScreen() {
 
             {compensaciones.map(item => (
               <View key={item.id} style={s.compCard}>
-                <Text style={s.compIco}>{item.icono}</Text>
+                <View style={{ marginRight: 12 }}>{item.id === 'arbol' ? <IcoArbol /> : item.id === 'solar_dia' ? <IcoSol /> : <IcoHoja />}</View>
                 <View style={s.compInfo}>
                   <Text style={s.compNombre}>{item.nombre}</Text>
                   <Text style={s.compDesc}>{item.descripcion}</Text>
@@ -237,6 +247,8 @@ export default function HuellaCarbonoScreen() {
 }
 
 const s = StyleSheet.create({
+  explica: { flexDirection: 'row', gap: 10, backgroundColor: '#ECFDF5', margin: 16, marginBottom: 0, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: '#A7F3D0' },
+  explicaTxt: { flex: 1, fontSize: 12, color: '#065F46', lineHeight: 17 },
   safe: { flex: 1, backgroundColor: Colors.surface },
   header: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 14, backgroundColor: '#1A6B3C' },
   titulo: { fontSize: 22, fontWeight: '800', color: Colors.white },

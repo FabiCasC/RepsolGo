@@ -217,14 +217,15 @@ export default function PerfilScreen() {
           <MenuItem icon={<IcoHeart />} label="Mis favoritos" onPress={() => router.push('/(app)/perfil/mis-favoritos')} />
           <MenuItem icon={<IcoFileText />} label="Historial inteligente" onPress={() => router.push('/(app)/perfil/historial')} />
           <MenuItem icon={<IcoBox />} label="Historial de idas" onPress={() => router.push('/(app)/perfil/historial-idas')} />
-          <MenuItem icon={<IcoBox />} label="Cuenta grupal" onPress={() => router.push('/(app)/perfil/cuenta-grupal')} last />
+          <MenuItem icon={<IcoBox />} label="Mis vehículos (placas)" onPress={() => router.push('/(app)/perfil/mis-placas')} />
+          <MenuItem icon={<IcoBox />} label={user?.rolGrupo === 'admin' ? 'Mi grupo (administrador)' : 'Cuenta grupal'} onPress={() => router.push('/(app)/perfil/cuenta-grupal')} last />
         </Section>
 
         <Section title="Features exclusivos">
           <MenuItem icon={<IcoFileText />} label="Comprobante electrónico" onPress={() => router.push('/(app)/factura')} />
           <MenuItem icon={<IcoHeart />} label="Ranking de grifos" onPress={() => router.push('/(app)/ranking')} />
           <MenuItem icon={<IcoTrophy />} label="Huella de carbono" onPress={() => router.push('/(app)/huella')} />
-          <MenuItem icon={<IcoBox />} label="Reclamar puntos con boleta" onPress={() => router.push('/(app)/escanear')} last />
+          <MenuItem icon={<IcoBox />} label="Escanear boleta y sumar puntos" onPress={() => router.push('/(app)/escanear')} last />
         </Section>
 
         <Section title="Seguridad">

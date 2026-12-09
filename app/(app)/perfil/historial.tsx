@@ -16,6 +16,7 @@ import { useAuthStore } from '../../../src/store/auth.store'
 import { FirestoreService } from '../../../src/services/firestore.service'
 import { ReportesService } from '../../../src/services/reportes.service'
 import { Timestamp } from '@firebase/firestore'
+import { BotonAtras } from '../../../src/components/ui/BotonAtras'
 
 interface Carga {
   id: string
@@ -110,6 +111,7 @@ export default function HistorialScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.header}>
+        <BotonAtras claro />
         <Text style={styles.headerTitle}>Historial inteligente</Text>
         <Text style={styles.headerSub}>Análisis de tus cargas de combustible</Text>
         <TouchableOpacity

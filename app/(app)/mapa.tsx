@@ -20,6 +20,7 @@ import { LeafletMap, type LeafletMapHandle, type PuntoMapa } from '../../src/com
 import { FirestoreService } from '../../src/services/firestore.service'
 import { PlacesService } from '../../src/services/places.service'
 import type { Grifo } from '../../src/types'
+import { IcoCerrar } from '../../src/components/ui/Iconos'
 
 const LIMA: PuntoMapa = { latitude: -12.0464, longitude: -77.0428 }
 
@@ -205,7 +206,7 @@ export default function MapaScreen() {
           />
           {searchText ? (
             <TouchableOpacity onPress={() => setSearchText('')}>
-              <Text style={styles.clearBtn}>✕</Text>
+              <IcoCerrar size={18} />
             </TouchableOpacity>
           ) : null}
         </View>

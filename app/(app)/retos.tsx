@@ -12,6 +12,7 @@ import Svg, { Path } from 'react-native-svg'
 import { Colors } from '../../src/constants/colors'
 import { RetoCard } from '../../src/components/gamificacion/RetoCard'
 import { BadgeGrid } from '../../src/components/gamificacion/BadgeGrid'
+import { BotonAtras } from '../../src/components/ui/BotonAtras'
 import { useAuthStore } from '../../src/store/auth.store'
 import { FirestoreService } from '../../src/services/firestore.service'
 import type { Reto, Badge } from '../../src/types'
@@ -86,6 +87,7 @@ export default function RetosScreen() {
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.orange} />}
         >
           <View style={styles.header}>
+            <BotonAtras claro />
             <View style={styles.headerTop}>
               <View>
                 <Text style={styles.headerLabel}>Tus desafíos</Text>

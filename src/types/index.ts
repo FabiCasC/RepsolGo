@@ -15,6 +15,8 @@ export interface User {
   nivel: NivelFidelizacion
   avatar?: string
   grupoId?: string
+  /** Rol dentro de su cuenta grupal */
+  rolGrupo?: 'admin' | 'miembro'
   /** Solo operarios: grifo donde trabaja (grifos/{grifoId}) */
   grifoId?: string
 }

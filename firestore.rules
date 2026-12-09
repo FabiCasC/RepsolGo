@@ -15,11 +15,22 @@ service cloud.firestore {
       return autenticado()
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.rol == 'operario';
     }
+    function emailSesion() {
+      return request.auth.token.email.lower();
+    }
+    // El usuario que consulta es el administrador del grupo al que pertenece uid
+    function esAdminDe(uid) {
+      let perfil = get(/databases/$(database)/documents/users/$(uid)).data;
+      return autenticado()
+        && perfil.get('grupoId', null) != null
+        && get(/databases/$(database)/documents/grupos/$(perfil.grupoId)).data.adminUid == request.auth.uid
+        && uid in get(/databases/$(database)/documents/grupos/$(perfil.grupoId)).data.miembros;
+    }
 
     // ---------- Usuarios ----------
     match /users/{uid} {
       // El cliente ve su perfil; el operario lo necesita para acreditar puntos
-      allow read: if esDueno(uid) || esOperario();
+      allow read: if esDueno(uid) || esOperario() || esAdminDe(uid);
       // Al registrarse, cada usuario crea solo su propio documento, con 0 puntos y nivel Bronce
       allow create: if esDueno(uid)
         && request.resource.data.puntos == 0
@@ -31,7 +42,7 @@ service cloud.firestore {
 
       // Cargas: el cliente registra las suyas y el operario las acredita por placa
       match /cargas/{cargaId} {
-        allow read: if esDueno(uid);
+        allow read: if esDueno(uid) || esAdminDe(uid);
         allow create: if esDueno(uid) || esOperario();
         allow update, delete: if false;
       }
@@ -45,7 +56,8 @@ service cloud.firestore {
     // ---------- Comprobantes ya usados (evita canjear la misma boleta dos veces) ----------
     match /boletas/{boletaId} {
       allow read: if autenticado();
-      allow create: if autenticado() && request.resource.data.uid == request.auth.uid;
+      // El cliente registra su boleta o el operario la registra al acreditar en caja
+      allow create: if autenticado() && (request.resource.data.uid == request.auth.uid || esOperario());
       allow update, delete: if false;
     }
 
@@ -90,8 +102,36 @@ service cloud.firestore {
     }
     match /grupos/{grupoId} {
       allow read: if autenticado();
-      allow create: if autenticado() && request.resource.data.titularUid == request.auth.uid;
-      allow update, delete: if autenticado() && resource.data.titularUid == request.auth.uid;
+      allow create: if autenticado() && request.resource.data.adminUid == request.auth.uid
+        && request.resource.data.miembros == [request.auth.uid];
+      allow delete: if autenticado() && resource.data.adminUid == request.auth.uid;
+      allow update: if autenticado() && (
+        // El administrador gestiona su grupo (sin cederlo)
+        (resource.data.adminUid == request.auth.uid && request.resource.data.adminUid == request.auth.uid)
+        // Un invitado se une con una invitación pendiente para su correo
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['miembros', 'miembrosInfo', 'invitados'])
+            && request.auth.uid in request.resource.data.miembros
+            && get(/databases/$(database)/documents/invitaciones/$(grupoId + '__' + emailSesion())).data.estado == 'pendiente')
+        // Un miembro sale del grupo
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['miembros', 'miembrosInfo'])
+            && request.auth.uid in resource.data.miembros
+            && !(request.auth.uid in request.resource.data.miembros))
+      );
+    }
+
+    // ---------- Invitaciones a cuentas grupales ----------
+    match /invitaciones/{invId} {
+      allow read: if autenticado()
+        && (resource.data.email == emailSesion() || resource.data.deUid == request.auth.uid);
+      allow create: if autenticado()
+        && request.resource.data.deUid == request.auth.uid
+        && get(/databases/$(database)/documents/grupos/$(request.resource.data.grupoId)).data.adminUid == request.auth.uid
+        && invId == request.resource.data.grupoId + '__' + request.resource.data.email;
+      allow update: if autenticado()
+        && (resource.data.email == emailSesion()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'respondidaEn'])
+          || resource.data.deUid == request.auth.uid);
+      allow delete: if autenticado() && resource.data.deUid == request.auth.uid;
     }
 
     // ---------- Operación del grifo ----------

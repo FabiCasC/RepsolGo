@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import {
+  TouchableOpacity,
   View,
   Text,
   StyleSheet,
@@ -9,6 +10,7 @@ import {
   RefreshControl,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { useRouter } from 'expo-router'
 import { Colors } from '../../src/constants/colors'
 import { PuntosHeroCard } from '../../src/components/puntos/PuntosHeroCard'
 import { CanjeCard } from '../../src/components/puntos/CanjeCard'
@@ -18,6 +20,7 @@ import { FirestoreService } from '../../src/services/firestore.service'
 import type { Canje, Punto } from '../../src/types'
 
 export default function PuntosScreen() {
+  const router = useRouter()
   const user = useAuthStore(state => state.user)
 
   const [canjes, setCanjes] = useState<Canje[]>([])
@@ -145,6 +148,14 @@ export default function PuntosScreen() {
             retosCompletados={balance?.retosCompletados ?? 0}
           />
 
+          <TouchableOpacity style={styles.atajo} onPress={() => router.push('/(app)/retos')} activeOpacity={0.8}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.atajoTitulo}>Retos y logros</Text>
+              <Text style={styles.atajoSub}>Completa retos del mes y gana puntos extra</Text>
+            </View>
+            <Text style={styles.atajoFlecha}>›</Text>
+          </TouchableOpacity>
+
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Canjear puntos</Text>
             {canjes.length === 0 ? (
@@ -187,6 +198,10 @@ export default function PuntosScreen() {
 }
 
 const styles = StyleSheet.create({
+  atajo: { flexDirection: 'row', alignItems: 'center', backgroundColor: Colors.white, marginHorizontal: 16, marginTop: 12, borderRadius: 14, padding: 14, borderWidth: 1.5, borderColor: Colors.border },
+  atajoTitulo: { fontSize: 15, fontWeight: '700', color: Colors.navy },
+  atajoSub: { fontSize: 12, color: Colors.textSecondary, marginTop: 2 },
+  atajoFlecha: { fontSize: 26, color: Colors.orange, fontWeight: '700' },
   safeArea: {
     flex: 1,
     backgroundColor: Colors.surface,

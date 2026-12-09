@@ -19,6 +19,8 @@ import { useAuthStore } from '../../src/store/auth.store'
 import { CatalogoService } from '../../src/services/catalogo.service'
 import { useGrifoOperario } from '../../src/hooks/useGrifoOperario'
 import type { Combustible } from '../../src/types'
+import AsyncStorage from '@react-native-async-storage/async-storage'
+import { idBoleta } from '../../src/services/boleta.service'
 
 type ScanState = 'processing' | 'manual' | 'found' | 'notfound' | 'confirm'
 
@@ -34,6 +36,9 @@ export default function EscanearPlacaScreen() {
   const [cliente, setCliente] = useState<ClienteEncontrado | null>(null)
   const [monto, setMonto] = useState('')
   const [litros, setLitros] = useState('')
+  const [ruc, setRuc] = useState('')
+  const [serie, setSerie] = useState('')
+  const [numero, setNumero] = useState('')
   const [combustibles, setCombustibles] = useState<Combustible[]>([])
   const [combustibleId, setCombustibleId] = useState<string | null>(null)
   const [puntosPorSol, setPuntosPorSol] = useState(1)
@@ -55,8 +60,13 @@ export default function EscanearPlacaScreen() {
   const montoNum = parseFloat(monto.replace(',', '.'))
   const pts = isNaN(montoNum) ? 0 : Math.floor(montoNum * puntosPorSol)
 
+  // El RUC del grifo se recuerda en el dispositivo del operario
+  useEffect(() => {
+    AsyncStorage.getItem('operario_ruc').then(v => { if (v) setRuc(v) }).catch(() => {})
+  }, [])
+
   function reiniciar() {
-    setCliente(null); setMonto(''); setLitros(''); setCombustibleId(null); setState('manual')
+    setCliente(null); setMonto(''); setLitros(''); setSerie(''); setNumero(''); setCombustibleId(null); setState('manual')
   }
 
   async function buscarCliente(placaIngresada: string) {
@@ -95,15 +105,22 @@ export default function EscanearPlacaScreen() {
       Alert.alert('Monto inválido', 'Ingresa el monto pagado en soles.')
       return
     }
+    if (!/^\d{11}$/.test(ruc.trim()) || !/^[BF][A-Z0-9]{3}$/i.test(serie.trim()) || !/^\d{1,8}$/.test(numero.trim())) {
+      Alert.alert('Comprobante', 'Ingresa el RUC (11 dígitos), la serie (ej. B001) y el número de la boleta que emitiste.')
+      return
+    }
+    const tipoComp = serie.trim().toUpperCase().startsWith('F') ? '01' : '03'
+    const boletaId = idBoleta({ ruc: ruc.trim(), tipo: tipoComp, serie: serie.trim(), numero: numero.trim() })
+    AsyncStorage.setItem('operario_ruc', ruc.trim()).catch(() => {})
     const comb = combustibles.find(c => c.id === combustibleId)
     const precio = grifo.precios?.[combustibleId]
     const litrosNum = parseFloat(litros.replace(',', '.'))
     const litrosTxt = !isNaN(litrosNum) && litrosNum > 0
       ? litrosNum.toFixed(2)
-      : precio ? (montoNum / precio).toFixed(2) : '—'
+      : precio ? ((montoNum / precio) * 3.785).toFixed(2) : '—'
     setConfirming(true)
     try {
-      await FirestoreService.acreditarPuntosCliente(cliente.uid, {
+      await FirestoreService.acreditarPuntosCliente(cliente.uid, boletaId, {
         grifoId: grifo.id,
         grifoNombre: grifo.nombre,
         fecha: new Date().toLocaleDateString('es-PE'),
@@ -120,8 +137,12 @@ export default function EscanearPlacaScreen() {
         `+${pts} puntos acreditados a ${cliente.nombre}`,
         [{ text: 'OK', onPress: reiniciar }]
       )
-    } catch (err) {
-      Alert.alert('Error', 'No se pudieron acreditar los puntos.')
+    } catch (err: any) {
+      if (err?.message === 'BOLETA_YA_REGISTRADA') {
+        Alert.alert('Comprobante ya usado', `La boleta ${serie.toUpperCase()}-${numero} ya sumó puntos. Cada comprobante acredita una sola vez.`)
+      } else {
+        Alert.alert('Error', 'No se pudieron acreditar los puntos.')
+      }
     } finally {
       setConfirming(false)
     }
@@ -238,6 +259,36 @@ export default function EscanearPlacaScreen() {
             placeholder="0.00"
             placeholderTextColor={Colors.textMuted}
           />
+          <Text style={[styles.puntosLabel, { marginTop: 14 }]}>Comprobante emitido</Text>
+          <TextInput
+            style={[styles.puntosInput, { fontSize: 16 }]}
+            value={ruc}
+            onChangeText={setRuc}
+            keyboardType="number-pad"
+            maxLength={11}
+            placeholder="RUC del grifo"
+            placeholderTextColor={Colors.textMuted}
+          />
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+            <TextInput
+              style={[styles.puntosInput, { flex: 1, fontSize: 16 }]}
+              value={serie}
+              onChangeText={setSerie}
+              autoCapitalize="characters"
+              maxLength={4}
+              placeholder="Serie (B001)"
+              placeholderTextColor={Colors.textMuted}
+            />
+            <TextInput
+              style={[styles.puntosInput, { flex: 1.4, fontSize: 16 }]}
+              value={numero}
+              onChangeText={setNumero}
+              keyboardType="number-pad"
+              maxLength={8}
+              placeholder="Número"
+              placeholderTextColor={Colors.textMuted}
+            />
+          </View>
           <Text style={styles.puntosHint}>
             {puntosPorSol} punto{puntosPorSol === 1 ? '' : 's'} por cada S/ 1 · Grifo: {grifo?.nombre ?? 'sin asignar'}
           </Text>

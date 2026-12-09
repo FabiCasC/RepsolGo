@@ -215,7 +215,7 @@ export default function IncidenciasScreen() {
               <View style={styles.fotoContainer}>
                 <Image source={{ uri: fotoUri }} style={styles.fotoPreview} />
                 <TouchableOpacity onPress={() => setFotoUri(null)} style={styles.fotoRemove}>
-                  <Text style={styles.fotoRemoveText}>✕ Quitar foto</Text>
+                  <Text style={styles.fotoRemoveText}>Quitar foto</Text>
                 </TouchableOpacity>
               </View>
             ) : (

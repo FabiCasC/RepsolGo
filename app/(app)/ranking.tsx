@@ -9,6 +9,8 @@ import {
 } from '@firebase/firestore';
 import { db } from '@/src/lib/firebase';
 import { FirestoreService } from '@/src/services/firestore.service';
+import { BotonAtras } from '@/src/components/ui/BotonAtras';
+import { IcoEstrella } from '@/src/components/ui/Iconos';
 
 type GrifoFirestore = {
   id: string;
@@ -117,6 +119,9 @@ export default function RankingGrifosScreen() {
       g.direccion?.toLowerCase().includes(busqueda.toLowerCase())
     )
     .sort((a, b) => {
+      // Primero los grifos que la comunidad ya calificó
+      if ((a.votos > 0) !== (b.votos > 0)) return a.votos > 0 ? -1 : 1;
+      if (a.votos === 0) return a.nombre.localeCompare(b.nombre);
       if (filtro === 'limpieza') return b.limpieza - a.limpieza;
       if (filtro === 'atencion') return b.atencion - a.atencion;
       if (filtro === 'velocidad') return b.velocidad - a.velocidad;
@@ -126,6 +131,7 @@ export default function RankingGrifosScreen() {
   return (
     <SafeAreaView style={s.safe}>
       <View style={s.header}>
+        <BotonAtras claro />
         <Text style={s.titulo}>Ranking de Grifos</Text>
         <Text style={s.subtitulo}>Votado por la comunidad RepsolGo</Text>
       </View>
@@ -168,22 +174,26 @@ export default function RankingGrifosScreen() {
           {grifosFiltrados.map((g, idx) => (
             <View key={g.id} style={s.card}>
               <View style={s.cardTop}>
-                <View style={s.posWrap}><MedallaBadge pos={idx + 1} /></View>
+                <View style={s.posWrap}>{g.votos > 0 ? <MedallaBadge pos={idx + 1} /> : null}</View>
                 <View style={s.cardInfo}>
                   <Text style={s.cardNombre}>{g.nombre}</Text>
                   <Text style={s.cardDir}>{g.direccion}</Text>
-                  <Text style={s.cardVotos}>{g.votos} votos</Text>
+                  <Text style={s.cardVotos}>{g.votos > 0 ? `${g.votos} voto${g.votos === 1 ? '' : 's'}` : 'Sin calificaciones aún'}</Text>
                 </View>
                 <View style={s.promedioWrap}>
-                  <Text style={s.promedioNum}>{promedio(g)}</Text>
-                  <Text style={s.promedioLbl}>/ 5.0</Text>
+                  <Text style={s.promedioNum}>{g.votos > 0 ? promedio(g) : '—'}</Text>
+                  {g.votos > 0 && <Text style={s.promedioLbl}>/ 5.0</Text>}
                 </View>
               </View>
-              <View style={s.cardStars}>
-                <StarRow valor={g.limpieza} label="Limpieza" />
-                <StarRow valor={g.atencion} label="Atención" />
-                <StarRow valor={g.velocidad} label="Velocidad" />
-              </View>
+              {g.votos > 0 ? (
+                <View style={s.cardStars}>
+                  <StarRow valor={g.limpieza} label="Limpieza" />
+                  <StarRow valor={g.atencion} label="Atención" />
+                  <StarRow valor={g.velocidad} label="Velocidad" />
+                </View>
+              ) : (
+                <Text style={s.sinVotos}>Sé la primera persona en calificar este grifo.</Text>
+              )}
               {votando === g.id ? (
                 <View style={s.votarForm}>
                   <Text style={s.votarTitle}>Tu calificación</Text>
@@ -221,7 +231,7 @@ export default function RankingGrifosScreen() {
                 </View>
               ) : (
                 <TouchableOpacity style={s.votarBtn} onPress={() => setVotando(g.id)}>
-                  <Text style={s.votarBtnTxt}>⭐ Calificar este grifo</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><IcoEstrella size={16} /><Text style={s.votarBtnTxt}>Calificar este grifo</Text></View>
                 </TouchableOpacity>
               )}
             </View>
@@ -234,6 +244,7 @@ export default function RankingGrifosScreen() {
 }
 
 const s = StyleSheet.create({
+  sinVotos: { fontSize: 12, color: Colors.textSecondary, marginTop: 8, fontStyle: 'italic' },
   safe: { flex: 1, backgroundColor: Colors.surface },
   header: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 12, backgroundColor: Colors.navy },
   titulo: { fontSize: 22, fontWeight: '800', color: Colors.white },

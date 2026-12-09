@@ -1,13 +1,14 @@
 import React, { useState, useRef } from 'react'
 import {
   View, Text, StyleSheet, ScrollView,
-  TouchableOpacity, TextInput, ActivityIndicator,
+  TouchableOpacity, TextInput, ActivityIndicator, Linking,
 } from 'react-native'
+import { LeafletMap } from '@/src/components/mapa/LeafletMap'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import Svg, { Path, Circle, Line } from 'react-native-svg'
 import { Colors } from '@/src/constants/colors'
 import { PlacesService } from '@/src/services/places.service'
-import type { GrifoRuta } from '@/src/services/places.service'
+import type { GrifoRuta, PlanViaje } from '@/src/services/places.service'
 import * as Location from 'expo-location'
 
 // --- Iconos SVG (sin emojis) ---
@@ -79,6 +80,8 @@ export default function ViajeScreen() {
   const [errorMsg, setErrorMsg] = useState('')
   const [sugerencias, setSugerencias] = useState<string[]>([])
   const [cargandoSugerencias, setCargandoSugerencias] = useState(false)
+  const [plan, setPlan] = useState<PlanViaje | null>(null)
+  const [origenActual, setOrigenActual] = useState<{ latitude: number; longitude: number } | null>(null)
 
   // Pide autocomplete mientras el usuario escribe (debounce 300ms)
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -113,6 +116,7 @@ export default function ViajeScreen() {
     setSugerencias([])
     setBuscando(true)
     setGrifos([])
+    setPlan(null)
     setBuscado(false)
     setErrorMsg('')
 
@@ -128,12 +132,18 @@ export default function ViajeScreen() {
         origen = { latitude: loc.coords.latitude, longitude: loc.coords.longitude }
       }
 
-      const resultados = await PlacesService.buscarGrifosEnRuta(origen, destino.trim())
-      setGrifos(resultados)
+      setOrigenActual(origen)
+      const resultado = await PlacesService.planearViaje(origen, destino.trim())
       setBuscado(true)
-
-      if (resultados.length === 0) {
-        setErrorMsg(`No encontramos grifos Repsol en ruta a "${destino}". Intenta con una ciudad más grande.`)
+      if (!resultado) {
+        setPlan(null)
+        setErrorMsg(`No encontramos "${destino}". Prueba con un distrito o un lugar conocido de Lima.`)
+        return
+      }
+      setPlan(resultado)
+      setGrifos(resultado.grifos)
+      if (resultado.grifos.length === 0) {
+        setErrorMsg(`La ruta a "${destino}" no pasa cerca de ningún grifo Repsol registrado.`)
       }
     } catch (err) {
       console.error('[ViajeScreen] error:', err)
@@ -166,7 +176,7 @@ export default function ViajeScreen() {
             <IcoSearch size={18} color={Colors.textMuted} />
             <TextInput
               style={styles.input}
-              placeholder="Destino (ej: Ica, Nasca, Arequipa)"
+              placeholder="Destino (ej: Jockey Plaza, Miraflores, Aeropuerto)"
               placeholderTextColor={Colors.textMuted}
               value={destino}
               onChangeText={handleCambioDestino}
@@ -209,6 +219,31 @@ export default function ViajeScreen() {
         </View>
 
         {/* Resultados */}
+        {plan && origenActual && (
+          <View style={styles.mapaRuta}>
+            <LeafletMap
+              style={{ flex: 1 }}
+              ruta={plan.ruta?.polyline ?? null}
+              origen={origenActual}
+              destino={plan.destino}
+              markers={grifos.map(g => ({ id: g.id, latitude: g.latitude, longitude: g.longitude, abierto24h: g.abierto24h }))}
+              ajustar
+            />
+            {plan.ruta && (
+              <View style={styles.rutaResumen}>
+                <Text style={styles.rutaResumenTxt}>{plan.ruta.distanciaTexto} · {plan.ruta.duracionTexto}</Text>
+                <TouchableOpacity
+                  onPress={() => Linking.openURL(PlacesService.urlNavegacion(plan.destino, origenActual))}
+                  style={styles.rutaBtn}
+                >
+                  <IcoNavigation size={13} color="#fff" />
+                  <Text style={styles.rutaBtnTxt}> Iniciar</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+        )}
+
         {buscado && !errorMsg && grifos.length > 0 && (
           <>
             <View style={styles.resultHeader}>
@@ -218,16 +253,21 @@ export default function ViajeScreen() {
             </View>
 
             {grifos.map(grifo => (
-              <View key={grifo.id} style={[styles.grifoCard, !grifo.abierto24h && styles.grifoCardOff]}>
+              <TouchableOpacity
+                key={grifo.id}
+                style={styles.grifoCard}
+                activeOpacity={0.8}
+                onPress={() => Linking.openURL(PlacesService.urlNavegacion(grifo, origenActual))}
+              >
                 <View style={styles.grifoTop}>
                   <View style={styles.grifoIconWrap}>
                     <IcoGasPump
-                      color={grifo.abierto24h ? Colors.orange : Colors.textMuted}
+                      color={Colors.orange}
                       size={20}
                     />
                   </View>
                   <View style={styles.grifoInfo}>
-                    <Text style={[styles.grifoNombre, !grifo.abierto24h && styles.textOff]}>
+                    <Text style={styles.grifoNombre}>
                       {grifo.nombre}
                     </Text>
                     <Text style={styles.grifoDireccion} numberOfLines={1}>
@@ -245,9 +285,9 @@ export default function ViajeScreen() {
                       <Text style={styles.grifoTiempo}> {grifo.duracionTexto || grifo.distancia}</Text>
                     </View>
                   </View>
-                  {!grifo.abierto24h && (
-                    <View style={styles.cerradoBadge}>
-                      <Text style={styles.cerradoText}>Cerrado</Text>
+                  {grifo.abierto24h && (
+                    <View style={styles.badge24}>
+                      <Text style={styles.badge24Text}>24 h</Text>
                     </View>
                   )}
                 </View>
@@ -269,7 +309,7 @@ export default function ViajeScreen() {
                     </View>
                   </View>
                 )}
-              </View>
+              </TouchableOpacity>
             ))}
           </>
         )}
@@ -309,6 +349,13 @@ export default function ViajeScreen() {
 }
 
 const styles = StyleSheet.create({
+  mapaRuta: { height: 260, borderRadius: 16, overflow: 'hidden', marginBottom: 16, borderWidth: 1, borderColor: Colors.border },
+  rutaResumen: { position: 'absolute', left: 10, right: 10, bottom: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: Colors.white, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, elevation: 3 },
+  rutaResumenTxt: { fontSize: 13, fontWeight: '700', color: Colors.navy },
+  rutaBtn: { flexDirection: 'row', alignItems: 'center', backgroundColor: Colors.orange, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 6 },
+  rutaBtnTxt: { color: '#fff', fontWeight: '700', fontSize: 13 },
+  badge24: { backgroundColor: '#DCFCE7', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3, alignSelf: 'flex-start' },
+  badge24Text: { color: '#15803D', fontSize: 11, fontWeight: '700' },
   safe: { flex: 1, backgroundColor: Colors.surface },
   scroll: { flex: 1 },
   content: { padding: 16, paddingBottom: 40 },

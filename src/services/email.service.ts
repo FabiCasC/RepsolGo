@@ -41,3 +41,18 @@ export async function sendRecoveryEmail(toEmail: string, code: string): Promise<
     throw err;
   }
 }
+
+const EMAILJS_INVITE_TEMPLATE_ID = process.env.EXPO_PUBLIC_EMAILJS_INVITE_TEMPLATE_ID ?? 'template_invitacion'
+
+/**
+ * Envía el correo de invitación a una cuenta grupal (plantilla de EmailJS con formato RepsolGo).
+ * Variables de la plantilla: {{to_email}}, {{de_nombre}}, {{grupo_nombre}}, {{tipo_grupo}}
+ */
+export async function sendInvitationEmail(toEmail: string, deNombre: string, grupoNombre: string, tipo: string): Promise<void> {
+  await emailjs.send(
+    EMAILJS_SERVICE_ID,
+    EMAILJS_INVITE_TEMPLATE_ID,
+    { to_email: toEmail, de_nombre: deNombre, grupo_nombre: grupoNombre, tipo_grupo: tipo },
+    { publicKey: EMAILJS_PUBLIC_KEY },
+  )
+}

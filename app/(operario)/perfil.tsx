@@ -13,6 +13,7 @@ import Svg, { Path, Circle } from 'react-native-svg'
 import { Colors } from '../../src/constants/colors'
 import { useAuthStore } from '../../src/store/auth.store'
 import { useGrifoOperario } from '../../src/hooks/useGrifoOperario'
+import { IcoInfo } from '../../src/components/ui/Iconos'
 
 export default function PerfilOperarioScreen() {
   const router = useRouter()
@@ -125,7 +126,7 @@ export default function PerfilOperarioScreen() {
           <Text style={styles.sectionTitle}>App</Text>
           <View style={styles.infoCard}>
             <View style={styles.infoRow}>
-              <Text style={styles.infoIcon}>ℹ️</Text>
+              <View style={styles.infoIcon}><IcoInfo size={18} /></View>
               <View style={styles.infoContent}>
                 <Text style={styles.infoLabel}>Versión</Text>
                 <Text style={styles.infoValue}>RepsolGo 1.0.0 — Operario</Text>

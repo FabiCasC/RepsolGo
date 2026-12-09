@@ -11,7 +11,6 @@ interface BadgeGridProps {
 function BadgeIcon({ icono, color, size = 26 }: { icono: string; color: string; size?: number }) {
   switch (icono) {
     case 'rocket':
-    case '🚀':
       return (
         <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
           <Path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 00-2.91-.09z" stroke={color} strokeWidth={1.8} strokeLinejoin="round" />
@@ -20,14 +19,12 @@ function BadgeIcon({ icono, color, size = 26 }: { icono: string; color: string; 
         </Svg>
       )
     case 'heart':
-    case '❤️':
       return (
         <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
           <Path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z" stroke={color} strokeWidth={1.8} strokeLinejoin="round" />
         </Svg>
       )
     case 'map':
-    case '🗺️':
       return (
         <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
           <Path d="M9 3L3 6v15l6-3 6 3 6-3V3l-6 3-6-3z" stroke={color} strokeWidth={1.8} strokeLinejoin="round" />
@@ -37,7 +34,6 @@ function BadgeIcon({ icono, color, size = 26 }: { icono: string; color: string; 
       )
     case 'sun':
     case 'sunrise':
-    case '🌅':
       return (
         <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
           <Path d="M17 18a5 5 0 00-10 0" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
@@ -46,7 +42,6 @@ function BadgeIcon({ icono, color, size = 26 }: { icono: string; color: string; 
         </Svg>
       )
     case 'diamond':
-    case '💎':
       return (
         <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
           <Path d="M6 3h12l4 6-10 13L2 9z" stroke={color} strokeWidth={1.8} strokeLinejoin="round" />
@@ -54,7 +49,6 @@ function BadgeIcon({ icono, color, size = 26 }: { icono: string; color: string; 
         </Svg>
       )
     case 'crown':
-    case '👑':
       return (
         <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
           <Path d="M2 19h20M2 19l3-9 5 4 2-7 2 7 5-4 3 9" stroke={color} strokeWidth={1.8} strokeLinejoin="round" strokeLinecap="round" />
@@ -62,7 +56,6 @@ function BadgeIcon({ icono, color, size = 26 }: { icono: string; color: string; 
       )
     case 'savings':
     case 'piggy':
-    case '💰':
       return (
         <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
           <Path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z" stroke={color} strokeWidth={1.8} />
@@ -70,7 +63,6 @@ function BadgeIcon({ icono, color, size = 26 }: { icono: string; color: string; 
         </Svg>
       )
     case 'star':
-    case '⭐':
       return (
         <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
           <Path d="M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 21 12 17.77 5.82 21 7 14.14 2 9.27l6.91-1.01L12 2z" stroke={color} strokeWidth={1.8} strokeLinejoin="round" />

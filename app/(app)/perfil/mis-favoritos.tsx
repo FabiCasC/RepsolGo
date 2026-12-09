@@ -14,13 +14,14 @@ import { Colors } from '../../../src/constants/colors'
 import { useAuthStore } from '../../../src/store/auth.store'
 import { FirestoreService } from '../../../src/services/firestore.service'
 import type { Grifo } from '../../../src/types'
+import { IcoEstrella, IcoCerrar } from '../../../src/components/ui/Iconos'
 
 function GrifoFavRow({ grifo, onRemove }: { grifo: Grifo; onRemove: (id: string) => void }) {
   return (
     <View style={styles.row}>
       <View style={styles.rowLeft}>
         <View style={styles.iconContainer}>
-          <Text style={styles.icon}>⭐</Text>
+          <IcoEstrella size={20} relleno />
         </View>
         <View style={styles.rowInfo}>
           <Text style={styles.grifoName}>{grifo.nombre}</Text>
@@ -31,7 +32,7 @@ function GrifoFavRow({ grifo, onRemove }: { grifo: Grifo; onRemove: (id: string)
         </View>
       </View>
       <TouchableOpacity onPress={() => onRemove(grifo.id)} style={styles.removeBtn}>
-        <Text style={styles.removeText}>✕</Text>
+        <IcoCerrar size={16} />
       </TouchableOpacity>
     </View>
   )
@@ -107,7 +108,7 @@ export default function MisFavoritosScreen() {
           }
           ListEmptyComponent={
             <View style={styles.emptyState}>
-              <Text style={styles.emptyIcon}>⭐</Text>
+              <IcoEstrella size={48} color={Colors.textMuted} />
               <Text style={styles.emptyTitle}>Sin favoritos aún</Text>
               <Text style={styles.emptyDesc}>Guarda tus grifos Repsol favoritos desde el mapa.</Text>
             </View>
