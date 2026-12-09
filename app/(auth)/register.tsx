@@ -16,7 +16,8 @@ import { Colors } from '../../src/constants/colors'
 import { Button } from '../../src/components/ui/Button'
 import { Input } from '../../src/components/ui/Input'
 import { useAuthStore } from '../../src/store/auth.store'
-import { FirestoreService } from '../../src/services/firestore.service'
+import { PlacasService } from '../../src/services/grupo.service'
+import { FirestoreService, normalizarPlaca } from '../../src/services/firestore.service'
 import type { UserRole } from '../../src/types'
 
 export default function RegisterScreen() {
@@ -39,6 +40,7 @@ export default function RegisterScreen() {
     if (!password) errs.password = 'La contraseña es requerida'
     else if (password.length < 6) errs.password = 'Mínimo 6 caracteres'
     if (password !== confirmPassword) errs.confirmPassword = 'Las contraseñas no coinciden'
+    if (rol === 'cliente' && !normalizarPlaca(placa)) errs.placa = 'Ingresa la placa de tu vehículo (ej. ABC-123)'
     setErrors(errs)
     return Object.keys(errs).length === 0
   }
@@ -49,15 +51,22 @@ export default function RegisterScreen() {
       await register(nombre.trim(), email, password, rol)
       // After register, the user is set in the store; get uid from auth store state
       const { user: newUser } = useAuthStore.getState()
-      if (placa.trim() && newUser?.id) {
+      if (rol === 'cliente' && newUser?.id) {
+        const p = normalizarPlaca(placa) as string
         try {
-          await FirestoreService.registrarPlaca(placa.trim().toUpperCase(), newUser.id, nombre.trim())
-        } catch {}
+          await PlacasService.registrar(p, newUser.id, nombre.trim(), '', null)
+          await FirestoreService.updateUserProfile(newUser.id, { placa: p })
+          useAuthStore.setState({ user: { ...newUser, placa: p } })
+        } catch (e: any) {
+          Alert.alert('Placa', e?.message === 'PLACA_DE_OTRO'
+            ? 'Esa placa ya pertenece a otra cuenta. Podrás corregirla en la bienvenida.'
+            : 'No se pudo guardar la placa. Podrás ingresarla en la bienvenida.')
+        }
       }
       if (rol === 'operario') {
-        router.replace('/(operario)/escanear-placa')
+        router.replace('/(operario)/bienvenida-operario')
       } else {
-        router.replace('/(app)/mapa')
+        router.replace('/(app)/bienvenida')
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'No se pudo crear la cuenta.'
@@ -120,12 +129,13 @@ export default function RegisterScreen() {
 
             {rol === 'cliente' && (
               <Input
-                label="Placa del vehículo (opcional)"
+                label="Placa de tu vehículo"
                 value={placa}
                 onChangeText={t => setPlaca(t.toUpperCase())}
                 placeholder="Ej: ABC-123"
                 autoCapitalize="characters"
                 maxLength={8}
+                error={errors.placa}
               />
             )}
 

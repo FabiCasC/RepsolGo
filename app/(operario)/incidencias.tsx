@@ -19,6 +19,8 @@ import { FirestoreService } from '../../src/services/firestore.service'
 import { useAuthStore } from '../../src/store/auth.store'
 import { useGrifoOperario } from '../../src/hooks/useGrifoOperario'
 import { Timestamp } from '@firebase/firestore'
+import { BotonMenu } from '../../src/components/nav/BotonMenu'
+import { IcoLimpieza, IcoSurtidor, IcoAlerta, IcoHerramienta } from '../../src/components/ui/Iconos'
 
 type Categoria = 'derrame' | 'falla_surtidor' | 'accidente' | 'otro'
 
@@ -28,6 +30,13 @@ const CATEGORIAS: { id: Categoria; label: string; icon: string; color: string }[
   { id: 'accidente', label: 'Accidente', icon: 'alert', color: '#8B5CF6' },
   { id: 'otro', label: 'Otro', icon: 'clipboard', color: '#6B7280' },
 ]
+
+function IconoCategoria({ id, color, size }: { id: Categoria | string; color: string; size: number }) {
+  if (id === 'derrame') return <IcoLimpieza color={color} size={size} />
+  if (id === 'falla_surtidor') return <IcoSurtidor color={color} size={size} />
+  if (id === 'accidente') return <IcoAlerta color={color} size={size} />
+  return <IcoHerramienta color={color} size={size} />
+}
 
 interface Incidencia {
   id: string
@@ -158,7 +167,10 @@ export default function IncidenciasScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Incidencias</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+          <BotonMenu claro />
+          <Text style={[styles.headerTitle, { marginBottom: 0 }]}>Incidencias</Text>
+        </View>
         <View style={styles.tabs}>
           <TouchableOpacity
             style={[styles.tab, mode === 'form' && styles.tabActive]}
@@ -187,7 +199,7 @@ export default function IncidenciasScreen() {
                   onPress={() => setCategoria(cat.id)}
                   activeOpacity={0.85}
                 >
-                  <Text style={styles.catIcon}>{cat.icon}</Text>
+                  <View style={{ marginBottom: 6 }}><IconoCategoria id={cat.id} color={cat.color} size={26} /></View>
                   <Text style={[styles.catLabel, categoria === cat.id && { color: cat.color }]}>{cat.label}</Text>
                 </TouchableOpacity>
               ))}
@@ -253,7 +265,7 @@ export default function IncidenciasScreen() {
                 return (
                   <View key={inc.id} style={styles.incCard}>
                     <View style={[styles.incIconBox, { backgroundColor: cat.color + '20' }]}>
-                      <Text style={styles.incIcon}>{cat.icon}</Text>
+                      <IconoCategoria id={cat.id} color={cat.color} size={22} />
                     </View>
                     <View style={styles.incInfo}>
                       <Text style={[styles.incCat, { color: cat.color }]}>{cat.label}</Text>

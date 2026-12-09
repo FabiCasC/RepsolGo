@@ -21,6 +21,7 @@ import { FirestoreService } from '../../src/services/firestore.service'
 import { PlacesService } from '../../src/services/places.service'
 import type { Grifo } from '../../src/types'
 import { IcoCerrar } from '../../src/components/ui/Iconos'
+import { BotonMenu } from '../../src/components/nav/BotonMenu'
 
 const LIMA: PuntoMapa = { latitude: -12.0464, longitude: -77.0428 }
 
@@ -195,7 +196,9 @@ export default function MapaScreen() {
 
       {/* Buscador */}
       <SafeAreaView style={styles.searchOverlay} edges={['top']}>
-        <View style={styles.searchBar}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <BotonMenu flotante />
+        <View style={[styles.searchBar, { flex: 1 }]}>
           <IcoSearch size={18} color={Colors.textMuted} />
           <TextInput
             style={styles.searchInput}
@@ -209,6 +212,7 @@ export default function MapaScreen() {
               <IcoCerrar size={18} />
             </TouchableOpacity>
           ) : null}
+        </View>
         </View>
       </SafeAreaView>
 

@@ -18,8 +18,10 @@ import { CargaItem } from '../../src/components/puntos/CargaItem'
 import { useAuthStore } from '../../src/store/auth.store'
 import { FirestoreService } from '../../src/services/firestore.service'
 import type { Canje, Punto } from '../../src/types'
+import { BotonMenu } from '../../src/components/nav/BotonMenu'
 
 export default function PuntosScreen() {
+  const [misCanjes, setMisCanjes] = useState<{ id: string; nombre: string; puntos: number; fecha: string; codigo?: string; estado: string; grifo?: string }[]>([])
   const router = useRouter()
   const user = useAuthStore(state => state.user)
 
@@ -40,11 +42,18 @@ export default function PuntosScreen() {
   const cargarDatos = useCallback(async () => {
     if (!user?.id) return
     try {
-      const [canjesData, cargasData, balanceData] = await Promise.all([
+      const [canjesData, cargasData, balanceData, misCanjesData] = await Promise.all([
         FirestoreService.getCanjesDisponibles(),
         FirestoreService.getCargas(user.id),
         FirestoreService.getBalance(user.id),
+        FirestoreService.getCanjes(user.id),
       ])
+      const conEstado = await Promise.all(misCanjesData.slice(0, 10).map(async c => {
+        const codigo = (c as { codigo?: string }).codigo
+        const est = codigo ? await FirestoreService.estadoCanje(codigo).catch(() => null) : null
+        return { id: c.id, nombre: c.nombre, puntos: c.puntos, fecha: c.fecha, codigo, estado: est?.estado ?? 'entregado', grifo: est?.grifoNombre }
+      }))
+      setMisCanjes(conEstado)
 
       const canjesMapped: Canje[] = canjesData.map(c => ({
         id: c.id,
@@ -99,12 +108,12 @@ export default function PuntosScreen() {
           text: 'Canjear',
           onPress: async () => {
             try {
-              await FirestoreService.canjearPuntos(user.id, {
+              const codigo = await FirestoreService.canjearPuntos(user.id, {
                 nombre: canje.nombre,
                 puntos: canje.puntos,
                 canjeId: canje.id,
-              })
-              Alert.alert('¡Canje exitoso!', 'Tus puntos fueron canjeados.')
+              }, user.nombre)
+              Alert.alert('¡Canje exitoso!', `Tu código es ${codigo}. Muéstralo en cualquier grifo Repsol y el operario te entregará "${canje.nombre}". Lo encuentras en "Mis canjes".`)
               await cargarDatos()
             } catch (err: any) {
               Alert.alert('Error', err.message ?? 'No se pudo completar el canje')
@@ -118,7 +127,8 @@ export default function PuntosScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.header}>
-        <View>
+        <BotonMenu claro style={{ marginRight: 12 }} />
+        <View style={{ flex: 1 }}>
           <Text style={styles.greeting}>Buenos días,</Text>
           <Text style={styles.userName}>{user?.nombre ?? 'Usuario'}</Text>
         </View>
@@ -171,6 +181,26 @@ export default function PuntosScreen() {
             )}
           </View>
 
+          {misCanjes.length > 0 && (
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Mis canjes</Text>
+              {misCanjes.map(c => (
+                <View key={c.id} style={styles.canjeFila}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.canjeNombre}>{c.nombre}</Text>
+                    <Text style={styles.canjeSub}>{c.fecha} · -{c.puntos} pts{c.grifo ? ` · ${c.grifo}` : ''}</Text>
+                  </View>
+                  {c.codigo ? (
+                    <View style={[styles.codigo, c.estado !== 'pendiente' && styles.codigoUsado]}>
+                      <Text style={[styles.codigoTxt, c.estado !== 'pendiente' && { color: Colors.textSecondary }]}>{c.codigo}</Text>
+                      <Text style={styles.codigoEstado}>{c.estado === 'pendiente' ? 'Por recoger' : 'Entregado'}</Text>
+                    </View>
+                  ) : null}
+                </View>
+              ))}
+            </View>
+          )}
+
           <View style={[styles.section, styles.sectionLast]}>
             <Text style={styles.sectionTitle}>Últimas cargas</Text>
             {historial.length === 0 ? (
@@ -198,6 +228,13 @@ export default function PuntosScreen() {
 }
 
 const styles = StyleSheet.create({
+  canjeFila: { flexDirection: 'row', alignItems: 'center', backgroundColor: Colors.white, borderRadius: 12, padding: 12, marginBottom: 8, borderWidth: 1, borderColor: Colors.border },
+  canjeNombre: { fontSize: 14, fontWeight: '700', color: Colors.textPrimary },
+  canjeSub: { fontSize: 12, color: Colors.textSecondary, marginTop: 2 },
+  codigo: { alignItems: 'center', backgroundColor: '#FFF7ED', borderWidth: 1.5, borderColor: Colors.orange, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4 },
+  codigoUsado: { backgroundColor: Colors.surface, borderColor: Colors.border },
+  codigoTxt: { fontSize: 15, fontWeight: '800', letterSpacing: 2, color: Colors.orange },
+  codigoEstado: { fontSize: 10, color: Colors.textSecondary, marginTop: 1 },
   atajo: { flexDirection: 'row', alignItems: 'center', backgroundColor: Colors.white, marginHorizontal: 16, marginTop: 12, borderRadius: 14, padding: 14, borderWidth: 1.5, borderColor: Colors.border },
   atajoTitulo: { fontSize: 15, fontWeight: '700', color: Colors.navy },
   atajoSub: { fontSize: 12, color: Colors.textSecondary, marginTop: 2 },

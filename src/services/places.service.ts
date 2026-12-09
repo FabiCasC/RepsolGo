@@ -178,7 +178,7 @@ export const PlacesService = {
       CatalogoService.config(),
       PlacesService.obtenerRuta(origen, destinoCoords),
     ])
-    const radio = Math.min(cfg.radioRutaMetros, 3000) // grifos realmente al paso de la ruta
+    const radio = Math.min(cfg.radioRutaMetros, 1500) // solo grifos al paso de la ruta (máx. 1,5 km)
     const puntos = ruta ? decodificarPolilinea(ruta.polyline) : [origen, destinoCoords]
 
     // Muestras de la ruta cada ~1 km con su distancia acumulada desde el origen

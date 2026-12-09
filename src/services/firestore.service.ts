@@ -165,19 +165,70 @@ export const FirestoreService = {
     return snap.docs.map(d => ({ id: d.id, ...d.data() } as CargaData & { id: string; createdAt?: Timestamp }))
   },
 
-  /** Canje atómico: valida el saldo y descuenta en la misma transacción */
-  async canjearPuntos(uid: string, canje: CanjeData): Promise<void> {
+  /**
+   * Canje atómico: valida el saldo y descuenta en la misma transacción.
+   * Genera un código de 6 caracteres (canjesCodigos/{codigo}) que el cliente muestra en el grifo
+   * para que el operario le entregue el premio.
+   */
+  async canjearPuntos(uid: string, canje: CanjeData, clienteNombre = ''): Promise<string> {
     const userRef = doc(db, 'users', uid)
     const canjeRef = doc(collection(db, 'users', uid, 'canjes'))
+    const letras = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+    const codigo = Array.from({ length: 6 }, () => letras[Math.floor(Math.random() * letras.length)]).join('')
+    const codigoRef = doc(db, 'canjesCodigos', codigo)
     await runTransaction(db, async tx => {
       const userSnap = await tx.get(userRef)
       if (!userSnap.exists()) throw new Error('Usuario no encontrado')
       if ((userSnap.data().puntos ?? 0) < canje.puntos) throw new Error('Puntos insuficientes')
       tx.update(userRef, { puntos: increment(-canje.puntos) })
-      tx.set(canjeRef, { ...canje, fecha: new Date().toLocaleDateString('es-PE'), createdAt: serverTimestamp() })
+      tx.set(canjeRef, { ...canje, codigo, estado: 'pendiente', fecha: new Date().toLocaleDateString('es-PE'), createdAt: serverTimestamp() })
+      tx.set(codigoRef, {
+        uid, clienteNombre, canjeDocId: canjeRef.id, premio: canje.nombre, puntos: canje.puntos,
+        estado: 'pendiente', createdAt: serverTimestamp(),
+      })
     })
     await this.recalcularNivel(uid)
     await this.sincronizarLogros(uid)
+    return codigo
+  },
+
+  /** Estado de entrega de un canje (lo actualiza el operario al entregar el premio) */
+  async estadoCanje(codigo: string): Promise<{ estado: string; grifoNombre?: string } | null> {
+    const snap = await getDoc(doc(db, 'canjesCodigos', codigo))
+    return snap.exists() ? (snap.data() as { estado: string; grifoNombre?: string }) : null
+  },
+
+  /** Operario: consulta un código de canje */
+  async buscarCanje(codigo: string): Promise<{ codigo: string; uid: string; clienteNombre: string; premio: string; puntos: number; estado: string; entregadoEn?: Timestamp; grifoNombre?: string } | null> {
+    const snap = await getDoc(doc(db, 'canjesCodigos', codigo.trim().toUpperCase()))
+    if (!snap.exists()) return null
+    return { codigo: snap.id, ...snap.data() } as never
+  },
+
+  /** Operario: marca el canje como entregado en su grifo */
+  async entregarCanje(codigo: string, operarioId: string, grifoId: string, grifoNombre: string): Promise<void> {
+    const ref = doc(db, 'canjesCodigos', codigo)
+    await runTransaction(db, async tx => {
+      const snap = await tx.get(ref)
+      if (!snap.exists()) throw new Error('NO_EXISTE')
+      if (snap.data().estado !== 'pendiente') throw new Error('YA_ENTREGADO')
+      tx.update(ref, { estado: 'entregado', operarioId, grifoId, grifoNombre, entregadoEn: serverTimestamp() })
+    })
+  },
+
+  /** Operario: actividad del día en su grifo (acreditaciones y canjes entregados) */
+  async actividadOperario(operarioId: string): Promise<{
+    acreditaciones: { id: string; total: number | null; puntos: number; createdAt?: Timestamp }[]
+    canjes: { codigo: string; premio: string; clienteNombre: string; entregadoEn?: Timestamp }[]
+  }> {
+    const [bSnap, cSnap] = await Promise.all([
+      getDocs(query(collection(db, 'boletas'), where('operarioId', '==', operarioId))),
+      getDocs(query(collection(db, 'canjesCodigos'), where('operarioId', '==', operarioId))),
+    ])
+    return {
+      acreditaciones: bSnap.docs.map(d => ({ id: d.id, ...d.data() } as never)),
+      canjes: cSnap.docs.map(d => ({ codigo: d.id, ...d.data() } as never)),
+    }
   },
 
   async getCanjes(uid: string): Promise<(CanjeData & { id: string; fecha: string })[]> {
@@ -386,8 +437,12 @@ export const FirestoreService = {
   },
 
   /** El operario actualiza los precios de su grifo */
-  async actualizarPreciosGrifo(grifoId: string, precios: Record<string, number>, operarioId: string): Promise<void> {
+  async actualizarPreciosGrifo(
+    grifoId: string, precios: Record<string, number>, operarioId: string,
+    extra?: { combustibles: string[]; horario: string; abierto24h: boolean },
+  ): Promise<void> {
     await updateDoc(doc(db, 'grifos', grifoId), {
+      ...(extra ?? {}),
       precios,
       preciosActualizadosEn: serverTimestamp(),
       preciosActualizadosPor: operarioId,
@@ -396,8 +451,8 @@ export const FirestoreService = {
   },
 
   /** Asigna al operario el grifo donde trabaja */
-  async asignarGrifoOperario(uid: string, grifoId: string): Promise<void> {
-    await updateDoc(doc(db, 'users', uid), { grifoId, updatedAt: serverTimestamp() })
+  async asignarGrifoOperario(uid: string, grifoId: string, grifoNombre?: string): Promise<void> {
+    await updateDoc(doc(db, 'users', uid), { grifoId, grifoNombre: grifoNombre ?? null, updatedAt: serverTimestamp() })
   },
 
   /** Un voto por usuario y grifo (documento grifos/{id}/votos/{uid}); recalcula los promedios */
@@ -483,6 +538,14 @@ export const FirestoreService = {
   }): Promise<string> {
     const ref = await addDoc(collection(db, 'turnos'), { ...sinUndefined(data), timestamp: serverTimestamp() })
     return ref.id
+  },
+
+  /** Historial de entradas y salidas del operario (más reciente primero) */
+  async getTurnos(operarioId: string): Promise<{ id: string; tipo: 'entrada' | 'salida'; grifoId?: string; timestamp: Timestamp }[]> {
+    const snap = await getDocs(query(collection(db, 'turnos'), where('operarioId', '==', operarioId)))
+    return snap.docs
+      .map(d => ({ id: d.id, ...d.data() } as { id: string; tipo: 'entrada' | 'salida'; grifoId?: string; timestamp: Timestamp }))
+      .sort((a, b) => (b.timestamp?.toMillis?.() ?? 0) - (a.timestamp?.toMillis?.() ?? 0))
   },
 
   async getUltimoTurno(operarioId: string): Promise<{ id: string; tipo: 'entrada' | 'salida'; grifoId?: string; timestamp: Timestamp } | null> {

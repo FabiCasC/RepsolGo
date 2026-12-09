@@ -17,6 +17,14 @@ export interface User {
   grupoId?: string
   /** Rol dentro de su cuenta grupal */
   rolGrupo?: 'admin' | 'miembro'
+  grupoNombre?: string
+  /** Clientes: placa registrada al crear la cuenta */
+  placa?: string
+  /** Operarios: nombre del grifo y turno asignado */
+  grifoNombre?: string
+  turnoAsignado?: 'manana' | 'tarde' | 'noche'
+  /** Ya vio el onboarding inicial */
+  onboardingVisto?: boolean
   /** Solo operarios: grifo donde trabaja (grifos/{grifoId}) */
   grifoId?: string
 }

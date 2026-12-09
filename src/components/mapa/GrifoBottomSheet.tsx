@@ -83,7 +83,7 @@ export function GrifoBottomSheet({ grifo, onClose, onToggleFavorito, onComoLlega
           })}
           <View style={styles.precioCard}>
             <Text style={styles.precioTipo}>Horario</Text>
-            <Text style={[styles.precioValor, styles.tiempoValor]}>{grifo.abierto24h ? '24 h' : (grifo.horario || '—')}</Text>
+            <Text style={[styles.precioValor, styles.tiempoValor]}>{grifo.abierto24h ? '24 h' : (grifo.horario || 'No registrado')}</Text>
           </View>
         </ScrollView>
       </View>

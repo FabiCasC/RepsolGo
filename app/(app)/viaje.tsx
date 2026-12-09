@@ -10,6 +10,7 @@ import { Colors } from '@/src/constants/colors'
 import { PlacesService } from '@/src/services/places.service'
 import type { GrifoRuta, PlanViaje } from '@/src/services/places.service'
 import * as Location from 'expo-location'
+import { BotonMenu } from '@/src/components/nav/BotonMenu'
 
 // --- Iconos SVG (sin emojis) ---
 
@@ -163,6 +164,7 @@ export default function ViajeScreen() {
       >
         {/* Header */}
         <View style={styles.header}>
+          <BotonMenu />
           <IcoRuta size={28} />
           <Text style={styles.title}>Modo Viaje</Text>
         </View>
@@ -292,9 +294,12 @@ export default function ViajeScreen() {
                   )}
                 </View>
 
-                {(grifo.combustibles ?? []).length > 0 && (
+                {(
                   <View style={styles.grifoBottom}>
-                    {grifo.combustibles.slice(0, 3).map(id => (
+                    {(grifo.combustibles ?? []).length === 0 && (
+                      <View style={styles.precioChip}><Text style={styles.precioSinDato}>Combustibles por confirmar</Text></View>
+                    )}
+                    {(grifo.combustibles ?? []).slice(0, 3).map(id => (
                       <View key={id} style={styles.precioChip}>
                         <Text style={styles.precioLabel}>{id.replace(/^G(\d+)$/, '$1').replace('DB5', 'Diésel')}</Text>
                         {grifo.precios?.[id]
@@ -305,7 +310,7 @@ export default function ViajeScreen() {
                     ))}
                     <View style={styles.esperaChip}>
                       <IcoClock color={Colors.green} size={12} />
-                      <Text style={styles.esperaText}> {grifo.abierto24h ? '24 h' : (grifo.horario || 'Horario —')}</Text>
+                      <Text style={styles.esperaText}> {grifo.abierto24h ? '24 horas' : (grifo.horario || 'Horario no registrado')}</Text>
                     </View>
                   </View>
                 )}

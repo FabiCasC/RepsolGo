@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Alert,
+  ScrollView,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import * as Location from 'expo-location'
@@ -14,8 +15,10 @@ import { Colors } from '../../src/constants/colors'
 import { FirestoreService } from '../../src/services/firestore.service'
 import { useAuthStore } from '../../src/store/auth.store'
 import { useGrifoOperario } from '../../src/hooks/useGrifoOperario'
-import { GrifoAsignado } from '../../src/components/operario/GrifoAsignado'
+import { SelectorGrifo } from '../../src/components/operario/SelectorGrifo'
+import { TURNOS } from '../../src/constants/turnos'
 import { Timestamp } from '@firebase/firestore'
+import { BotonMenu } from '../../src/components/nav/BotonMenu'
 
 interface Turno {
   id: string
@@ -28,13 +31,16 @@ export default function RegistroTurnoScreen() {
   const [ultimoTurno, setUltimoTurno] = useState<Turno | null>(null)
   const [loading, setLoading] = useState(true)
   const [registrando, setRegistrando] = useState(false)
-  const { grifo, cargando: cargandoGrifo, asignar } = useGrifoOperario()
+  const { grifo, asignar } = useGrifoOperario()
+  const [historial, setHistorial] = useState<Turno[]>([])
+  const [cambiando, setCambiando] = useState(false)
 
   const loadTurno = useCallback(async () => {
     if (!user?.id) return
     try {
-      const t = await FirestoreService.getUltimoTurno(user.id)
-      setUltimoTurno(t as Turno | null)
+      const lista = await FirestoreService.getTurnos(user.id)
+      setHistorial(lista as Turno[])
+      setUltimoTurno((lista[0] as Turno) ?? null)
     } catch {}
     setLoading(false)
   }, [user?.id])
@@ -104,7 +110,10 @@ export default function RegistroTurnoScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Registro de Turno</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <BotonMenu claro />
+          <Text style={styles.headerTitle}>Registro de Turno</Text>
+        </View>
         <Text style={styles.headerSub}>{grifo ? grifo.nombre : 'Sin grifo asignado'}</Text>
       </View>
 
@@ -113,8 +122,30 @@ export default function RegistroTurnoScreen() {
           <ActivityIndicator size="large" color={Colors.orange} />
         </View>
       ) : (
-        <View style={styles.content}>
-          <GrifoAsignado grifo={grifo} cargando={cargandoGrifo} onAsignar={asignar} />
+        <ScrollView contentContainerStyle={styles.content}>
+          {/* Grifo y turno asignado */}
+          <View style={styles.infoCard}>
+            <Text style={styles.infoLabel}>Mi asignación</Text>
+            <Text style={styles.asigGrifo}>{grifo?.nombre ?? 'Sin grifo'}</Text>
+            <Text style={styles.asigTurno}>
+              {user?.turnoAsignado ? `Turno ${TURNOS[user.turnoAsignado].label} · ${TURNOS[user.turnoAsignado].horario}` : 'Sin turno asignado'}
+            </Text>
+            <TouchableOpacity onPress={() => setCambiando(c => !c)} style={{ marginTop: 8 }}>
+              <Text style={styles.cambiar}>{cambiando ? 'Cancelar' : 'Cambiar de grifo'}</Text>
+            </TouchableOpacity>
+            {cambiando && (
+              <View style={{ marginTop: 10 }}>
+                <SelectorGrifo
+                  seleccionado={grifo?.id}
+                  alto={260}
+                  onElegir={g => Alert.alert('Cambiar de grifo', `¿Ahora trabajas en ${g.nombre}?`, [
+                    { text: 'Cancelar', style: 'cancel' },
+                    { text: 'Cambiar', onPress: async () => { await asignar(g); setCambiando(false) } },
+                  ])}
+                />
+              </View>
+            )}
+          </View>
           {/* Status card */}
           <View style={[styles.statusCard, estaEnTurno ? styles.statusActive : styles.statusInactive]}>
             <Text style={styles.statusIcon}></Text>
@@ -131,7 +162,7 @@ export default function RegistroTurnoScreen() {
               <View style={styles.infoRow}>
                 <View style={[styles.tipoBadge, { backgroundColor: ultimoTurno.tipo === 'entrada' ? '#D1FAE5' : '#FEE2E2' }]}>
                   <Text style={[styles.tipoText, { color: ultimoTurno.tipo === 'entrada' ? '#065F46' : Colors.red }]}>
-                    {ultimoTurno.tipo === 'entrada' ? '▶ ENTRADA' : '◼ SALIDA'}
+                    {ultimoTurno.tipo === 'entrada' ? 'ENTRADA' : 'SALIDA'}
                   </Text>
                 </View>
               </View>
@@ -150,7 +181,6 @@ export default function RegistroTurnoScreen() {
               <ActivityIndicator color={Colors.white} />
             ) : (
               <>
-                <Text style={styles.mainBtnIcon}>{proximoTipo === 'entrada' ? '▶' : '◼'}</Text>
                 <Text style={styles.mainBtnText}>
                   {proximoTipo === 'entrada' ? 'Marcar Entrada' : 'Marcar Salida'}
                 </Text>
@@ -164,19 +194,37 @@ export default function RegistroTurnoScreen() {
           <Text style={styles.footerNote}>
             Tu ubicación se registrará automáticamente si concedes el permiso.
           </Text>
-        </View>
+
+          {/* Historial */}
+          <Text style={[styles.infoLabel, { marginTop: 20, marginBottom: 8 }]}>Historial de marcaciones</Text>
+          {historial.length === 0 && <Text style={styles.footerNote}>Todavía no marcas entradas ni salidas.</Text>}
+          {historial.slice(0, 30).map(t => (
+            <View key={t.id} style={styles.histFila}>
+              <View style={[styles.histPunto, { backgroundColor: t.tipo === 'entrada' ? Colors.green : Colors.red }]} />
+              <Text style={styles.histTipo}>{t.tipo === 'entrada' ? 'Entrada' : 'Salida'}</Text>
+              <Text style={styles.histFecha}>{formatTs(t.timestamp)}</Text>
+            </View>
+          ))}
+        </ScrollView>
       )}
     </SafeAreaView>
   )
 }
 
 const styles = StyleSheet.create({
+  asigGrifo: { fontSize: 16, fontWeight: '800', color: Colors.navy, marginTop: 4 },
+  asigTurno: { fontSize: 13, color: Colors.textSecondary, marginTop: 2 },
+  cambiar: { color: Colors.orange, fontWeight: '700', fontSize: 14 },
+  histFila: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: Colors.white, borderRadius: 12, padding: 12, marginBottom: 6, borderWidth: 1, borderColor: Colors.border },
+  histPunto: { width: 10, height: 10, borderRadius: 5 },
+  histTipo: { fontSize: 14, fontWeight: '700', color: Colors.textPrimary, width: 64 },
+  histFecha: { flex: 1, fontSize: 12, color: Colors.textSecondary },
   safeArea: { flex: 1, backgroundColor: Colors.surface },
   header: { backgroundColor: Colors.navy, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 24 },
   headerTitle: { fontSize: 22, fontWeight: '800', color: Colors.white },
   headerSub: { fontSize: 13, color: 'rgba(255,255,255,0.6)', marginTop: 4 },
   loadingContainer: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  content: { flex: 1, padding: 20 },
+  content: { padding: 20, paddingBottom: 40 },
   statusCard: {
     borderRadius: 20, padding: 24, alignItems: 'center',
     marginBottom: 16, borderWidth: 1.5,

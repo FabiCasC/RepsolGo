@@ -43,6 +43,7 @@ export interface ResumenMiembro {
   nombre: string
   email: string
   esAdmin: boolean
+  placa?: string
   puntos: number
   nivel: string
   cargasMes: number
@@ -67,7 +68,7 @@ export const GrupoService = {
       invitados: {},
       createdAt: serverTimestamp(),
     })
-    await updateDoc(doc(db, 'users', admin.uid), { grupoId: ref.id, rolGrupo: 'admin', updatedAt: serverTimestamp() })
+    await updateDoc(doc(db, 'users', admin.uid), { grupoId: ref.id, grupoNombre: nombre.trim(), rolGrupo: 'admin', updatedAt: serverTimestamp() })
     return ref.id
   },
 
@@ -111,7 +112,7 @@ export const GrupoService = {
       [`invitados.${normalizarEmail(usuario.email).replace(/\./g, '·')}`]: deleteField(),
     })
     // 2) Marca su perfil y 3) cierra la invitación
-    await updateDoc(doc(db, 'users', usuario.uid), { grupoId: inv.grupoId, rolGrupo: 'miembro', updatedAt: serverTimestamp() })
+    await updateDoc(doc(db, 'users', usuario.uid), { grupoId: inv.grupoId, grupoNombre: inv.grupoNombre, rolGrupo: 'miembro', updatedAt: serverTimestamp() })
     await updateDoc(doc(db, 'invitaciones', inv.id), { estado: 'aceptada', respondidaEn: serverTimestamp() })
   },
 
@@ -122,7 +123,7 @@ export const GrupoService = {
   /** Un miembro sale del grupo */
   async salir(grupoId: string, uid: string): Promise<void> {
     await updateDoc(doc(db, 'grupos', grupoId), { miembros: arrayRemove(uid), [`miembrosInfo.${uid}`]: deleteField() })
-    await updateDoc(doc(db, 'users', uid), { grupoId: deleteField(), rolGrupo: deleteField(), updatedAt: serverTimestamp() })
+    await updateDoc(doc(db, 'users', uid), { grupoId: deleteField(), grupoNombre: deleteField(), rolGrupo: deleteField(), updatedAt: serverTimestamp() })
   },
 
   /** El admin retira a un miembro (el perfil del miembro se limpia la próxima vez que abra la app) */
@@ -134,7 +135,7 @@ export const GrupoService = {
   async verificarPertenencia(uid: string, grupoId: string): Promise<Grupo | null> {
     const grupo = await this.getGrupo(grupoId)
     if (!grupo || !grupo.miembros.includes(uid)) {
-      await updateDoc(doc(db, 'users', uid), { grupoId: deleteField(), rolGrupo: deleteField() })
+      await updateDoc(doc(db, 'users', uid), { grupoId: deleteField(), grupoNombre: deleteField(), rolGrupo: deleteField() })
       return null
     }
     return grupo
@@ -159,6 +160,7 @@ export const GrupoService = {
         nombre: perfil.data()?.nombre ?? info.nombre,
         email: info.email,
         esAdmin: uid === grupo.adminUid,
+        placa: perfil.data()?.placa,
         puntos: perfil.data()?.puntos ?? 0,
         nivel: perfil.data()?.nivel ?? 'Bronce',
         cargasMes: delMes.length,

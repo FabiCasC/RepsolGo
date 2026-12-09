@@ -20,7 +20,11 @@ import { CatalogoService } from '../../src/services/catalogo.service'
 import { useGrifoOperario } from '../../src/hooks/useGrifoOperario'
 import type { Combustible } from '../../src/types'
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { idBoleta } from '../../src/services/boleta.service'
+import { idBoleta, parsearQrSunat } from '../../src/services/boleta.service'
+import { CameraView, useCameraPermissions } from 'expo-camera'
+import { Modal } from 'react-native'
+import { IcoCamara } from '../../src/components/ui/Iconos'
+import { BotonMenu } from '../../src/components/nav/BotonMenu'
 
 type ScanState = 'processing' | 'manual' | 'found' | 'notfound' | 'confirm'
 
@@ -39,6 +43,27 @@ export default function EscanearPlacaScreen() {
   const [ruc, setRuc] = useState('')
   const [serie, setSerie] = useState('')
   const [numero, setNumero] = useState('')
+  const [camara, setCamara] = useState(false)
+  const [permiso, pedirPermiso] = useCameraPermissions()
+  const leido = React.useRef(false)
+
+  async function abrirCamara() {
+    if (!permiso?.granted) {
+      const r = await pedirPermiso()
+      if (!r.granted) { Alert.alert('Cámara', 'Necesitamos la cámara para leer el QR de la boleta.'); return }
+    }
+    leido.current = false
+    setCamara(true)
+  }
+
+  function alLeerQr(data: string) {
+    if (leido.current) return
+    const b = parsearQrSunat(data)
+    if (!b) return
+    leido.current = true
+    setRuc(b.ruc); setSerie(b.serie); setNumero(b.numero); setMonto(b.total.toFixed(2))
+    setCamara(false)
+  }
   const [combustibles, setCombustibles] = useState<Combustible[]>([])
   const [combustibleId, setCombustibleId] = useState<string | null>(null)
   const [puntosPorSol, setPuntosPorSol] = useState(1)
@@ -161,7 +186,10 @@ export default function EscanearPlacaScreen() {
     return (
       <SafeAreaView style={styles.safeArea} edges={['top']}>
         <View style={styles.header}>
-          <Text style={styles.headerTitle}>Acreditar puntos por placa</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <BotonMenu claro />
+            <Text style={[styles.headerTitle, { flex: 1 }]}>Acreditar carga</Text>
+          </View>
         </View>
         <View style={styles.manualContainer}>
           <Text style={styles.manualLabel}>Número de placa</Text>
@@ -259,6 +287,24 @@ export default function EscanearPlacaScreen() {
             placeholder="0.00"
             placeholderTextColor={Colors.textMuted}
           />
+          <TouchableOpacity style={styles.qrBtn} onPress={abrirCamara} activeOpacity={0.85}>
+            <IcoCamara color={Colors.white} size={20} />
+            <Text style={styles.qrBtnTxt}>Escanear QR de la boleta</Text>
+          </TouchableOpacity>
+          <Text style={styles.puntosHint}>Llena el monto y el comprobante automáticamente</Text>
+          <Modal visible={camara} animationType="slide" onRequestClose={() => setCamara(false)}>
+            <View style={{ flex: 1, backgroundColor: '#000' }}>
+              <CameraView
+                style={{ flex: 1 }}
+                facing="back"
+                barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+                onBarcodeScanned={({ data }) => alLeerQr(data)}
+              />
+              <TouchableOpacity style={styles.qrCerrar} onPress={() => setCamara(false)}>
+                <Text style={styles.qrBtnTxt}>Cancelar</Text>
+              </TouchableOpacity>
+            </View>
+          </Modal>
           <Text style={[styles.puntosLabel, { marginTop: 14 }]}>Comprobante emitido</Text>
           <TextInput
             style={[styles.puntosInput, { fontSize: 16 }]}
@@ -317,6 +363,9 @@ const CORNER = 24
 const THICK = 3
 
 const styles = StyleSheet.create({
+  qrBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: Colors.navy, borderRadius: 12, paddingVertical: 12, marginTop: 16 },
+  qrBtnTxt: { color: Colors.white, fontWeight: '700', fontSize: 15 },
+  qrCerrar: { position: 'absolute', bottom: 40, alignSelf: 'center', backgroundColor: 'rgba(0,0,0,0.6)', paddingHorizontal: 24, paddingVertical: 12, borderRadius: 24 },
   loading: { flex: 1, backgroundColor: Colors.navy },
   permContainer: { flex: 1, backgroundColor: Colors.white },
   permContent: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },

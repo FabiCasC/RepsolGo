@@ -46,7 +46,7 @@ export default function CuentaGrupalScreen() {
       let g: Grupo | null = null
       if (user.grupoId) {
         g = await GrupoService.verificarPertenencia(user.id, user.grupoId)
-        if (!g) useAuthStore.setState({ user: { ...user, grupoId: undefined, rolGrupo: undefined } })
+        if (!g) useAuthStore.setState({ user: { ...user, grupoId: undefined, grupoNombre: undefined, rolGrupo: undefined } })
       }
       setGrupo(g)
       if (g && g.adminUid === user.id) setResumen(await GrupoService.resumenMiembros(g))
@@ -71,7 +71,7 @@ export default function CuentaGrupalScreen() {
     setCreando(true)
     try {
       const id = await GrupoService.crearGrupo({ uid: user.id, nombre: user.nombre, email: user.email }, nombre, tipo)
-      useAuthStore.setState({ user: { ...user, grupoId: id, rolGrupo: 'admin' } })
+      useAuthStore.setState({ user: { ...user, grupoId: id, grupoNombre: nombre.trim(), rolGrupo: 'admin' } })
       setNombre('')
     } catch {
       Alert.alert('Error', 'No se pudo crear el grupo.')
@@ -111,7 +111,7 @@ export default function CuentaGrupalScreen() {
     if (!user) return
     try {
       await GrupoService.aceptar(inv, { uid: user.id, nombre: user.nombre, email: user.email })
-      useAuthStore.setState({ user: { ...user, grupoId: inv.grupoId, rolGrupo: 'miembro' } })
+      useAuthStore.setState({ user: { ...user, grupoId: inv.grupoId, grupoNombre: inv.grupoNombre, rolGrupo: 'miembro' } })
       Alert.alert('Te uniste al grupo', `Ahora eres parte de "${inv.grupoNombre}".`)
     } catch (e) {
       console.error(e)
@@ -130,7 +130,7 @@ export default function CuentaGrupalScreen() {
       { text: 'Cancelar', style: 'cancel' },
       { text: 'Salir', style: 'destructive', onPress: async () => {
         await GrupoService.salir(grupo.id, user.id)
-        useAuthStore.setState({ user: { ...user, grupoId: undefined, rolGrupo: undefined } })
+        useAuthStore.setState({ user: { ...user, grupoId: undefined, grupoNombre: undefined, rolGrupo: undefined } })
         setGrupo(null)
         cargar()
       } },
@@ -260,7 +260,7 @@ export default function CuentaGrupalScreen() {
                     <View style={styles.avatar}><Text style={styles.avatarTxt}>{m.nombre.split(' ').map(x => x[0]).slice(0, 2).join('').toUpperCase()}</Text></View>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.miembroNombre}>{m.nombre}{m.esAdmin ? ' (tú)' : ''}</Text>
-                      <Text style={styles.miembroSub}>{m.nivel} · {m.puntos.toLocaleString('es-PE')} pts · {m.cargasMes} cargas este mes</Text>
+                      <Text style={styles.miembroSub}>{m.placa ? `${m.placa} · ` : ''}{m.nivel} · {m.puntos.toLocaleString('es-PE')} pts · {m.cargasMes} cargas este mes</Text>
                     </View>
                     <Text style={styles.chevron}>{abierto === m.uid ? '−' : '+'}</Text>
                   </TouchableOpacity>
@@ -312,10 +312,6 @@ export default function CuentaGrupalScreen() {
             </View>
           )}
 
-          <TouchableOpacity style={styles.atajo} onPress={() => router.push('/(app)/perfil/mis-placas')}>
-            <Text style={styles.atajoTxt}>Mis vehículos (placas)</Text>
-            <Text style={styles.chevron}>›</Text>
-          </TouchableOpacity>
         </ScrollView>
       )}
     </SafeAreaView>

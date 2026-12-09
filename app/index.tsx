@@ -13,7 +13,7 @@ export default function Index() {
     if (!isAuthenticated) {
       router.replace('/(auth)/login')
     } else if (user?.rol === 'operario') {
-      router.replace('/(operario)/escanear-placa')
+      router.replace('/(operario)/resumen')
     } else {
       router.replace('/(app)/mapa')
     }

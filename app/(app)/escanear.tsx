@@ -29,6 +29,7 @@ import {
   validarBoletaManual,
   type BoletaSunat,
 } from '../../src/services/boleta.service'
+import { BotonMenu } from '../../src/components/nav/BotonMenu'
 
 function IcoCamera({ color = Colors.navy, size = 48 }: { color?: string; size?: number }) {
   return (
@@ -184,7 +185,7 @@ export default function EscanearScreen() {
         setErrorMsg(`La ${nombreTipo(boleta.tipo).toLowerCase()} ${boleta.serie}-${boleta.numero} ya fue registrada. Cada comprobante solo suma puntos una vez.`)
       } else {
         console.error('[Escanear] Error guardando carga:', err)
-        setErrorMsg('No se pudieron acreditar los puntos. Revisa tu conexión e intenta de nuevo.')
+        setErrorMsg(`No se pudieron acreditar los puntos (${err?.code ?? err?.message ?? 'error'}). Revisa tu conexión e intenta de nuevo.`)
       }
       setState('error')
     }
@@ -308,6 +309,7 @@ export default function EscanearScreen() {
         />
         <SafeAreaView style={[StyleSheet.absoluteFill, styles.cameraOverlay]} edges={['top', 'bottom']}>
           <View style={styles.cameraHeader}>
+            <BotonMenu claro style={{ position: 'absolute', left: 16, top: 16 }} />
             <Text style={styles.cameraTitle}>Escanear boleta</Text>
             <Text style={styles.cameraSubtitle}>Apunta al código QR de tu boleta o factura electrónica</Text>
           </View>
@@ -395,10 +397,18 @@ export default function EscanearScreen() {
         </View>
 
         <View style={styles.resultActions}>
-          <Button label="Confirmar y acreditar puntos" onPress={handleConfirm} fullWidth style={styles.confirmBtn} />
           <Button label="Volver a escanear" onPress={handleReset} variant="outline" fullWidth />
         </View>
       </ScrollView>
+      {/* Botón fijo abajo para que siempre se vea */}
+      <View style={styles.barraConfirmar}>
+        <Button
+          label={combustible ? `Sumar ${puntos} puntos a mi cuenta` : 'Elige el combustible para continuar'}
+          onPress={handleConfirm}
+          fullWidth
+          style={!combustible ? { opacity: 0.6 } : undefined}
+        />
+      </View>
     </SafeAreaView>
   )
 }
@@ -407,6 +417,7 @@ const CORNER_SIZE = 24
 const CORNER_THICKNESS = 3
 
 const styles = StyleSheet.create({
+  barraConfirmar: { padding: 16, borderTopWidth: 1, borderTopColor: Colors.border, backgroundColor: Colors.white },
   loadingContainer: { flex: 1, backgroundColor: Colors.navy },
   permissionContainer: { flex: 1, backgroundColor: Colors.white },
   permissionContent: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },

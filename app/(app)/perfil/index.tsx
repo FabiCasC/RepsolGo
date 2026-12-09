@@ -10,6 +10,8 @@ import { BiometriaService } from '@/src/services/biometria.service';
 import { useAuthStore } from '@/src/store/auth.store';
 import { Colors } from '@/src/constants/colors';
 import { FirestoreService } from '@/src/services/firestore.service';
+import { BotonMenu } from '@/src/components/nav/BotonMenu';
+import { etiquetaRol } from '@/src/components/nav/MenuLateral';
 
 // ── Iconos ────────────────────────────────────────────────────────────────────
 
@@ -168,9 +170,7 @@ export default function PerfilScreen() {
       <ScrollView showsVerticalScrollIndicator={false}>
         {/* Hero */}
         <View style={styles.hero}>
-          <TouchableOpacity style={styles.settingsBtn} onPress={() => Alert.alert('Ajustes')}>
-            <IcoCog color="#fff" size={20} />
-          </TouchableOpacity>
+          <BotonMenu claro style={{ position: 'absolute', top: 16, left: 16 }} />
 
           <TouchableOpacity onPress={() => router.push('/(app)/perfil/editar')}>
             {user?.avatar ? (
@@ -187,9 +187,15 @@ export default function PerfilScreen() {
 
           <Text style={styles.name}>{user?.nombre ?? 'Usuario'}</Text>
           <Text style={styles.email}>{user?.email ?? ''}</Text>
-          <View style={styles.roleBadge}>
-            <Text style={styles.roleText}>{user?.rol?.toUpperCase() ?? 'CLIENTE'}</Text>
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+            <View style={[styles.roleBadge, user?.rolGrupo === 'admin' && { backgroundColor: Colors.orange }]}>
+              <Text style={styles.roleText}>{etiquetaRol(user).titulo.toUpperCase()}</Text>
+            </View>
+            {user?.placa ? (
+              <View style={styles.placaChip}><Text style={styles.placaTxt}>{user.placa}</Text></View>
+            ) : null}
           </View>
+          {etiquetaRol(user).detalle ? <Text style={styles.email}>{etiquetaRol(user).detalle}</Text> : null}
         </View>
 
         {/* Stats */}
@@ -208,6 +214,24 @@ export default function PerfilScreen() {
           </View>
         </View>
 
+        {/* Grupo: el administrador lo ve primero; quien no tiene grupo puede crearlo */}
+        <TouchableOpacity
+          style={[styles.grupoCard, user?.rolGrupo === 'admin' && styles.grupoCardAdmin]}
+          onPress={() => router.push('/(app)/perfil/cuenta-grupal')}
+          activeOpacity={0.85}
+        >
+          <Text style={[styles.grupoTitulo, user?.rolGrupo === 'admin' && { color: '#fff' }]}>
+            {user?.rolGrupo === 'admin' ? 'Panel de mi grupo' : user?.rolGrupo === 'miembro' ? 'Mi grupo' : 'Crea un grupo familiar o de empresa'}
+          </Text>
+          <Text style={[styles.grupoSub, user?.rolGrupo === 'admin' && { color: 'rgba(255,255,255,0.85)' }]}>
+            {user?.rolGrupo === 'admin'
+              ? `${user.grupoNombre ?? ''} · cargas, gasto y puntos de cada integrante`
+              : user?.rolGrupo === 'miembro'
+                ? `Eres parte de "${user.grupoNombre ?? ''}"`
+                : 'Invita por correo y administra las cargas de tu familia o flota'}
+          </Text>
+        </TouchableOpacity>
+
         {/* Secciones */}
         <Section title="Mi cuenta">
           <MenuItem icon={<IcoEdit />} label="Editar perfil" onPress={() => router.push('/(app)/perfil/editar')} />
@@ -217,8 +241,7 @@ export default function PerfilScreen() {
           <MenuItem icon={<IcoHeart />} label="Mis favoritos" onPress={() => router.push('/(app)/perfil/mis-favoritos')} />
           <MenuItem icon={<IcoFileText />} label="Historial inteligente" onPress={() => router.push('/(app)/perfil/historial')} />
           <MenuItem icon={<IcoBox />} label="Historial de idas" onPress={() => router.push('/(app)/perfil/historial-idas')} />
-          <MenuItem icon={<IcoBox />} label="Mis vehículos (placas)" onPress={() => router.push('/(app)/perfil/mis-placas')} />
-          <MenuItem icon={<IcoBox />} label={user?.rolGrupo === 'admin' ? 'Mi grupo (administrador)' : 'Cuenta grupal'} onPress={() => router.push('/(app)/perfil/cuenta-grupal')} last />
+          <MenuItem icon={<IcoBox />} label="Historial de canjes" onPress={() => router.push('/(app)/puntos')} last />
         </Section>
 
         <Section title="Features exclusivos">
@@ -293,6 +316,12 @@ function MenuItem({ icon, label, onPress, last }: { icon: React.ReactNode; label
 }
 
 const styles = StyleSheet.create({
+  placaChip: { backgroundColor: '#FEF3C7', borderWidth: 1.5, borderColor: '#fff', borderRadius: 6, paddingHorizontal: 10, paddingVertical: 3 },
+  placaTxt: { color: Colors.navy, fontWeight: '800', letterSpacing: 1, fontSize: 12 },
+  grupoCard: { marginHorizontal: 16, marginTop: 16, borderRadius: 16, padding: 16, backgroundColor: Colors.white, borderWidth: 1.5, borderColor: Colors.border },
+  grupoCardAdmin: { backgroundColor: Colors.orange, borderColor: Colors.orange },
+  grupoTitulo: { fontSize: 16, fontWeight: '800', color: Colors.navy },
+  grupoSub: { fontSize: 13, color: Colors.textSecondary, marginTop: 4 },
   safe: { flex: 1, backgroundColor: Colors.surface },
   hero: { backgroundColor: Colors.navy, alignItems: 'center', paddingVertical: 32, paddingTop: 16 },
   settingsBtn: {

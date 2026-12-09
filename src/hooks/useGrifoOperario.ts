@@ -20,8 +20,8 @@ export function useGrifoOperario() {
 
   async function asignar(g: Grifo) {
     if (!user) return
-    await FirestoreService.asignarGrifoOperario(user.id, g.id)
-    useAuthStore.setState({ user: { ...user, grifoId: g.id } })
+    await FirestoreService.asignarGrifoOperario(user.id, g.id, g.nombre)
+    useAuthStore.setState({ user: { ...user, grifoId: g.id, grifoNombre: g.nombre } })
     setGrifo(g)
   }
 

@@ -14,6 +14,7 @@ import { Colors } from '../../src/constants/colors'
 import { useAuthStore } from '../../src/store/auth.store'
 import { useGrifoOperario } from '../../src/hooks/useGrifoOperario'
 import { IcoInfo } from '../../src/components/ui/Iconos'
+import { BotonMenu } from '../../src/components/nav/BotonMenu'
 
 export default function PerfilOperarioScreen() {
   const router = useRouter()
@@ -43,7 +44,10 @@ export default function PerfilOperarioScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Mi perfil</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <BotonMenu claro />
+          <Text style={styles.headerTitle}>Mi perfil</Text>
+        </View>
         <View style={styles.rolBadge}>
           <Text style={styles.rolText}>OPERARIO</Text>
         </View>
