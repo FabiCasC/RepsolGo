@@ -1,4 +1,5 @@
 import {
+  onSnapshot,
   doc,
   getDoc,
   setDoc,
@@ -20,7 +21,7 @@ import {
 import { geohashQueryBounds, distanceBetween } from 'geofire-common'
 import { db } from '../lib/firebase'
 import { CatalogoService } from './catalogo.service'
-import type { User, Grifo, Reto, Badge, Canje, NivelFidelizacion } from '../types'
+import type { User, Grifo, Reto, Badge, Canje, NivelFidelizacion, Promocion } from '../types'
 
 /** users/{uid}/cargas/{cargaId} */
 export interface CargaData {
@@ -165,70 +166,78 @@ export const FirestoreService = {
     return snap.docs.map(d => ({ id: d.id, ...d.data() } as CargaData & { id: string; createdAt?: Timestamp }))
   },
 
-  /**
-   * Canje atómico: valida el saldo y descuenta en la misma transacción.
-   * Genera un código de 6 caracteres (canjesCodigos/{codigo}) que el cliente muestra en el grifo
-   * para que el operario le entregue el premio.
-   */
-  async canjearPuntos(uid: string, canje: CanjeData, clienteNombre = ''): Promise<string> {
+  /** Canje digital desde la app (compensaciones de huella de carbono) */
+  async canjearPuntos(uid: string, canje: CanjeData): Promise<void> {
     const userRef = doc(db, 'users', uid)
     const canjeRef = doc(collection(db, 'users', uid, 'canjes'))
-    const letras = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-    const codigo = Array.from({ length: 6 }, () => letras[Math.floor(Math.random() * letras.length)]).join('')
-    const codigoRef = doc(db, 'canjesCodigos', codigo)
     await runTransaction(db, async tx => {
       const userSnap = await tx.get(userRef)
       if (!userSnap.exists()) throw new Error('Usuario no encontrado')
       if ((userSnap.data().puntos ?? 0) < canje.puntos) throw new Error('Puntos insuficientes')
       tx.update(userRef, { puntos: increment(-canje.puntos) })
-      tx.set(canjeRef, { ...canje, codigo, estado: 'pendiente', fecha: new Date().toLocaleDateString('es-PE'), createdAt: serverTimestamp() })
-      tx.set(codigoRef, {
-        uid, clienteNombre, canjeDocId: canjeRef.id, premio: canje.nombre, puntos: canje.puntos,
-        estado: 'pendiente', createdAt: serverTimestamp(),
-      })
+      tx.set(canjeRef, { ...canje, estado: 'entregado', fecha: new Date().toLocaleDateString('es-PE'), createdAt: serverTimestamp() })
     })
     await this.recalcularNivel(uid)
     await this.sincronizarLogros(uid)
-    return codigo
   },
 
-  /** Estado de entrega de un canje (lo actualiza el operario al entregar el premio) */
-  async estadoCanje(codigo: string): Promise<{ estado: string; grifoNombre?: string } | null> {
-    const snap = await getDoc(doc(db, 'canjesCodigos', codigo))
-    return snap.exists() ? (snap.data() as { estado: string; grifoNombre?: string }) : null
-  },
-
-  /** Operario: consulta un código de canje */
-  async buscarCanje(codigo: string): Promise<{ codigo: string; uid: string; clienteNombre: string; premio: string; puntos: number; estado: string; entregadoEn?: Timestamp; grifoNombre?: string } | null> {
-    const snap = await getDoc(doc(db, 'canjesCodigos', codigo.trim().toUpperCase()))
-    if (!snap.exists()) return null
-    return { codigo: snap.id, ...snap.data() } as never
-  },
-
-  /** Operario: marca el canje como entregado en su grifo */
-  async entregarCanje(codigo: string, operarioId: string, grifoId: string, grifoNombre: string): Promise<void> {
-    const ref = doc(db, 'canjesCodigos', codigo)
+  /**
+   * Canje en caja: el operario busca al cliente por su placa, elige un premio que le alcanza
+   * y lo entrega. Descuenta los puntos, guarda el canje en el historial del cliente y registra
+   * la entrega del operario (entregasCanje), todo en una sola transacción.
+   */
+  async canjearEnGrifo(
+    operario: { id: string; grifoId: string; grifoNombre: string },
+    cliente: { uid: string; nombre: string; placa: string },
+    premio: { id: string; nombre: string; puntos: number },
+  ): Promise<void> {
+    const userRef = doc(db, 'users', cliente.uid)
+    const canjeRef = doc(collection(db, 'users', cliente.uid, 'canjes'))
+    const entregaRef = doc(db, 'entregasCanje', canjeRef.id)
     await runTransaction(db, async tx => {
-      const snap = await tx.get(ref)
-      if (!snap.exists()) throw new Error('NO_EXISTE')
-      if (snap.data().estado !== 'pendiente') throw new Error('YA_ENTREGADO')
-      tx.update(ref, { estado: 'entregado', operarioId, grifoId, grifoNombre, entregadoEn: serverTimestamp() })
+      const snap = await tx.get(userRef)
+      if (!snap.exists()) throw new Error('CLIENTE_NO_EXISTE')
+      if ((snap.data().puntos ?? 0) < premio.puntos) throw new Error('PUNTOS_INSUFICIENTES')
+      tx.update(userRef, { puntos: increment(-premio.puntos) })
+      const datos = {
+        nombre: premio.nombre, puntos: premio.puntos, canjeId: premio.id,
+        fecha: new Date().toLocaleDateString('es-PE'),
+        estado: 'entregado', grifoId: operario.grifoId, grifoNombre: operario.grifoNombre, operarioId: operario.id,
+        createdAt: serverTimestamp(),
+      }
+      tx.set(canjeRef, datos)
+      tx.set(entregaRef, { ...datos, uid: cliente.uid, clienteNombre: cliente.nombre, placa: cliente.placa })
     })
+    await this.recalcularNivel(cliente.uid)
   },
 
-  /** Operario: actividad del día en su grifo (acreditaciones y canjes entregados) */
-  async actividadOperario(operarioId: string): Promise<{
-    acreditaciones: { id: string; total: number | null; puntos: number; createdAt?: Timestamp }[]
-    canjes: { codigo: string; premio: string; clienteNombre: string; entregadoEn?: Timestamp }[]
-  }> {
-    const [bSnap, cSnap] = await Promise.all([
-      getDocs(query(collection(db, 'boletas'), where('operarioId', '==', operarioId))),
-      getDocs(query(collection(db, 'canjesCodigos'), where('operarioId', '==', operarioId))),
-    ])
-    return {
-      acreditaciones: bSnap.docs.map(d => ({ id: d.id, ...d.data() } as never)),
-      canjes: cSnap.docs.map(d => ({ codigo: d.id, ...d.data() } as never)),
-    }
+  /** Operario: canjes que entregó (para su resumen del día) */
+  async entregasOperario(operarioId: string): Promise<{ id: string; nombre: string; puntos: number; clienteNombre: string; placa: string; createdAt?: Timestamp }[]> {
+    const snap = await getDocs(query(collection(db, 'entregasCanje'), where('operarioId', '==', operarioId)))
+    return snap.docs
+      .map(d => ({ id: d.id, ...d.data() } as never as { id: string; nombre: string; puntos: number; clienteNombre: string; placa: string; createdAt?: Timestamp }))
+      .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0))
+  },
+
+  /** Operario: reporta en tiempo real qué combustibles faltan, la cola y un aviso */
+  async reportarEstadoGrifo(grifoId: string, operarioId: string, estado: { sinStock: string[]; colaMinutos: number; aviso: string }): Promise<void> {
+    await updateDoc(doc(db, 'grifos', grifoId), {
+      estadoActual: { ...estado, actualizadoEn: serverTimestamp(), actualizadoPor: operarioId },
+    })
+    grifosCache = null
+  },
+
+  /** Operario: guarda las promociones vigentes de su grifo */
+  async guardarPromociones(grifoId: string, promociones: Promocion[]): Promise<void> {
+    await updateDoc(doc(db, 'grifos', grifoId), { promociones })
+    grifosCache = null
+  },
+
+  /** Cliente: escucha en tiempo real los cambios de un grifo (estado, promociones, precios) */
+  escucharGrifo(grifoId: string, alCambiar: (g: Grifo) => void): () => void {
+    return onSnapshot(doc(db, 'grifos', grifoId), snap => {
+      if (snap.exists()) alCambiar({ ...(snap.data() as Grifo), id: snap.id })
+    })
   },
 
   async getCanjes(uid: string): Promise<(CanjeData & { id: string; fecha: string })[]> {

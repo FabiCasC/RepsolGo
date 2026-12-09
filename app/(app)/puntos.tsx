@@ -21,7 +21,7 @@ import type { Canje, Punto } from '../../src/types'
 import { BotonMenu } from '../../src/components/nav/BotonMenu'
 
 export default function PuntosScreen() {
-  const [misCanjes, setMisCanjes] = useState<{ id: string; nombre: string; puntos: number; fecha: string; codigo?: string; estado: string; grifo?: string }[]>([])
+  const [misCanjes, setMisCanjes] = useState<{ id: string; nombre: string; puntos: number; fecha: string; grifo?: string }[]>([])
   const router = useRouter()
   const user = useAuthStore(state => state.user)
 
@@ -48,12 +48,10 @@ export default function PuntosScreen() {
         FirestoreService.getBalance(user.id),
         FirestoreService.getCanjes(user.id),
       ])
-      const conEstado = await Promise.all(misCanjesData.slice(0, 10).map(async c => {
-        const codigo = (c as { codigo?: string }).codigo
-        const est = codigo ? await FirestoreService.estadoCanje(codigo).catch(() => null) : null
-        return { id: c.id, nombre: c.nombre, puntos: c.puntos, fecha: c.fecha, codigo, estado: est?.estado ?? 'entregado', grifo: est?.grifoNombre }
-      }))
-      setMisCanjes(conEstado)
+      setMisCanjes(misCanjesData.slice(0, 10).map(c => ({
+        id: c.id, nombre: c.nombre, puntos: c.puntos, fecha: c.fecha,
+        grifo: (c as { grifoNombre?: string }).grifoNombre,
+      })))
 
       const canjesMapped: Canje[] = canjesData.map(c => ({
         id: c.id,
@@ -92,37 +90,19 @@ export default function PuntosScreen() {
     setRefreshing(false)
   }, [cargarDatos])
 
-  async function handleCanje(canje: Canje) {
-    if (!user?.id) return
+  // Los premios se entregan en el grifo: el operario busca la placa y descuenta los puntos
+  function handleCanje(canje: Canje) {
     const puntosActuales = balance?.total ?? user?.puntos ?? 0
     if (puntosActuales < canje.puntos) {
-      Alert.alert('Puntos insuficientes', `Necesitas ${canje.puntos} puntos. Tienes ${puntosActuales}.`)
+      Alert.alert('Aún no te alcanza', `"${canje.nombre}" cuesta ${canje.puntos} puntos. Te faltan ${canje.puntos - puntosActuales}.`)
       return
     }
     Alert.alert(
-      'Confirmar canje',
-      `¿Deseas canjear ${canje.puntos} puntos por "${canje.nombre}"?`,
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Canjear',
-          onPress: async () => {
-            try {
-              const codigo = await FirestoreService.canjearPuntos(user.id, {
-                nombre: canje.nombre,
-                puntos: canje.puntos,
-                canjeId: canje.id,
-              }, user.nombre)
-              Alert.alert('¡Canje exitoso!', `Tu código es ${codigo}. Muéstralo en cualquier grifo Repsol y el operario te entregará "${canje.nombre}". Lo encuentras en "Mis canjes".`)
-              await cargarDatos()
-            } catch (err: any) {
-              Alert.alert('Error', err.message ?? 'No se pudo completar el canje')
-            }
-          },
-        },
-      ]
+      'Canjéalo en el grifo',
+      `En cualquier grifo Repsol dile al operario tu placa ${user?.placa ?? ''} y pide "${canje.nombre}". Él descuenta los ${canje.puntos} puntos y te lo entrega. El canje aparecerá en "Mis canjes".`,
     )
   }
+
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
@@ -167,7 +147,7 @@ export default function PuntosScreen() {
           </TouchableOpacity>
 
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Canjear puntos</Text>
+            <Text style={styles.sectionTitle}>Premios (se canjean en el grifo con tu placa)</Text>
             {canjes.length === 0 ? (
               <Text style={styles.emptyText}>No hay canjes disponibles</Text>
             ) : (
@@ -190,12 +170,7 @@ export default function PuntosScreen() {
                     <Text style={styles.canjeNombre}>{c.nombre}</Text>
                     <Text style={styles.canjeSub}>{c.fecha} · -{c.puntos} pts{c.grifo ? ` · ${c.grifo}` : ''}</Text>
                   </View>
-                  {c.codigo ? (
-                    <View style={[styles.codigo, c.estado !== 'pendiente' && styles.codigoUsado]}>
-                      <Text style={[styles.codigoTxt, c.estado !== 'pendiente' && { color: Colors.textSecondary }]}>{c.codigo}</Text>
-                      <Text style={styles.codigoEstado}>{c.estado === 'pendiente' ? 'Por recoger' : 'Entregado'}</Text>
-                    </View>
-                  ) : null}
+                  <View style={styles.codigo}><Text style={styles.codigoEstado}>Entregado</Text></View>
                 </View>
               ))}
             </View>

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   View,
   Text,
@@ -9,7 +9,8 @@ import {
 } from 'react-native'
 import { Colors } from '../../constants/colors'
 import type { Grifo } from '../../types'
-import { IcoEstrella } from '../ui/Iconos'
+import { IcoEstrella, IcoAlerta, IcoRegalo, IcoReloj } from '../ui/Iconos'
+import { FirestoreService } from '../../services/firestore.service'
 
 // Nombres cortos de los combustibles del catálogo (colección combustibles)
 const NOMBRES_COMBUSTIBLE: Record<string, string> = {
@@ -23,11 +24,22 @@ interface GrifoBottomSheetProps {
   onComoLlegar?: (grifo: Grifo) => void
 }
 
-export function GrifoBottomSheet({ grifo, onClose, onToggleFavorito, onComoLlegar }: GrifoBottomSheetProps) {
+export function GrifoBottomSheet({ grifo: grifoBase, onClose, onToggleFavorito, onComoLlegar }: GrifoBottomSheetProps) {
   const translateY = useRef(new Animated.Value(300)).current
+  // Datos en vivo del grifo (estado reportado por el operario, promociones, precios)
+  const [vivo, setVivo] = useState<Partial<Grifo> | null>(null)
+  useEffect(() => {
+    setVivo(null)
+    if (!grifoBase?.id) return
+    return FirestoreService.escucharGrifo(grifoBase.id, g => setVivo(g))
+  }, [grifoBase?.id])
+  const grifo = grifoBase ? { ...grifoBase, ...(vivo ?? {}), distancia: grifoBase.distancia, esFavorito: grifoBase.esFavorito } as Grifo : null
+  const estado = grifo?.estadoActual
+  const haceMin = estado?.actualizadoEn?.toMillis ? Math.max(0, Math.round((Date.now() - estado.actualizadoEn.toMillis()) / 60000)) : null
+  const promos = (grifo?.promociones ?? []).filter(p => p.hasta > Date.now())
 
   useEffect(() => {
-    if (grifo) {
+    if (grifoBase) {
       Animated.spring(translateY, {
         toValue: 0,
         tension: 80,
@@ -41,7 +53,7 @@ export function GrifoBottomSheet({ grifo, onClose, onToggleFavorito, onComoLlega
         useNativeDriver: true,
       }).start()
     }
-  }, [grifo, translateY])
+  }, [grifoBase, translateY])
 
   if (!grifo) return null
 
@@ -69,9 +81,42 @@ export function GrifoBottomSheet({ grifo, onClose, onToggleFavorito, onComoLlega
         </TouchableOpacity>
       </View>
 
+      {estado && haceMin !== null && haceMin <= 240 && (
+        <View style={styles.vivo}>
+          <View style={styles.vivoFila}>
+            <IcoReloj color={estado.colaMinutos ? '#B45309' : '#15803D'} size={16} />
+            <Text style={styles.vivoTxt}>{estado.colaMinutos ? `Cola de unos ${estado.colaMinutos} min` : 'Sin cola'}</Text>
+          </View>
+          {estado.sinStock?.length ? (
+            <View style={styles.vivoFila}>
+              <IcoAlerta color={Colors.red} size={16} />
+              <Text style={[styles.vivoTxt, { color: Colors.red }]}>Agotado: {estado.sinStock.map(id => NOMBRES_COMBUSTIBLE[id] ?? id).join(', ')}</Text>
+            </View>
+          ) : null}
+          {estado.aviso ? <Text style={styles.vivoAviso}>{estado.aviso}</Text> : null}
+          <Text style={styles.vivoHace}>Reportado por el operario {haceMin === 0 ? 'ahora' : `hace ${haceMin} min`}</Text>
+        </View>
+      )}
+
+      {promos.map(p => (
+        <View key={p.id} style={styles.promo}>
+          <IcoRegalo color={Colors.orange} size={18} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.promoTitulo}>{p.titulo}</Text>
+            {p.descripcion ? <Text style={styles.promoDesc}>{p.descripcion}</Text> : null}
+          </View>
+        </View>
+      ))}
+
       <View style={styles.precios}>
         <Text style={styles.preciosTitle}>Precios</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+          {(grifo.combustibles ?? []).length === 0 && (
+            <View style={styles.precioCard}>
+              <Text style={styles.precioTipo}>Combustibles</Text>
+              <Text style={styles.precioValor}>Por confirmar</Text>
+            </View>
+          )}
           {(grifo.combustibles ?? []).map(id => {
             const precio = grifo.precios?.[id]
             return (
@@ -105,6 +150,14 @@ export function GrifoBottomSheet({ grifo, onClose, onToggleFavorito, onComoLlega
 }
 
 const styles = StyleSheet.create({
+  vivo: { backgroundColor: '#F0FDF4', borderRadius: 12, padding: 12, marginBottom: 10, borderWidth: 1, borderColor: '#BBF7D0', gap: 4 },
+  vivoFila: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  vivoTxt: { fontSize: 14, fontWeight: '700', color: '#15803D' },
+  vivoAviso: { fontSize: 13, color: Colors.textPrimary },
+  vivoHace: { fontSize: 11, color: Colors.textSecondary },
+  promo: { flexDirection: 'row', gap: 10, alignItems: 'center', backgroundColor: '#FFF7ED', borderRadius: 12, padding: 10, marginBottom: 8, borderWidth: 1, borderColor: '#FED7AA' },
+  promoTitulo: { fontSize: 14, fontWeight: '800', color: Colors.navy },
+  promoDesc: { fontSize: 12, color: Colors.textPrimary, marginTop: 1 },
   container: {
     position: 'absolute',
     bottom: 0,

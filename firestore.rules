@@ -46,6 +46,10 @@ service cloud.firestore {
         allow create: if esDueno(uid) || esOperario();
         allow update, delete: if false;
       }
+      // El operario registra el canje que entrega en caja (busca al cliente por su placa)
+      match /canjes/{canjeId} {
+        allow create: if esOperario() && request.resource.data.operarioId == request.auth.uid;
+      }
       // Canjes, progreso de retos, insignias, favoritos, idas y comprobantes: solo el dueño
       match /{subcoleccion}/{docId} {
         allow read, write: if esDueno(uid)
@@ -77,10 +81,10 @@ service cloud.firestore {
       allow read: if autenticado();
       allow create, delete: if false;
       allow update: if
-        // El operario de ese grifo publica combustibles, precios y horario
+        // El operario de ese grifo publica combustibles, precios, horario, estado en vivo y promociones
         (esOperarioDelGrifo(grifoId)
           && request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(['precios', 'preciosActualizadosEn', 'preciosActualizadosPor', 'combustibles', 'horario', 'abierto24h']))
+               .hasOnly(['precios', 'preciosActualizadosEn', 'preciosActualizadosPor', 'combustibles', 'horario', 'abierto24h', 'estadoActual', 'promociones']))
         // Cualquier cliente actualiza los promedios del ranking al votar
         || (autenticado()
           && request.resource.data.diff(resource.data).affectedKeys()
@@ -134,15 +138,12 @@ service cloud.firestore {
       allow delete: if autenticado() && resource.data.deUid == request.auth.uid;
     }
 
-    // ---------- Códigos de canje (el operario entrega el premio en el grifo) ----------
-    match /canjesCodigos/{codigo} {
-      allow read: if autenticado() && (resource.data.uid == request.auth.uid || esOperario());
-      allow create: if autenticado() && request.resource.data.uid == request.auth.uid
-        && request.resource.data.estado == 'pendiente';
-      allow update: if esOperario() && resource.data.estado == 'pendiente'
-        && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['estado', 'operarioId', 'grifoId', 'grifoNombre', 'entregadoEn']);
-      allow delete: if false;
+    // ---------- Canjes entregados en caja por el operario ----------
+    match /entregasCanje/{entregaId} {
+      allow read: if autenticado()
+        && (resource.data.operarioId == request.auth.uid || resource.data.uid == request.auth.uid);
+      allow create: if esOperario() && request.resource.data.operarioId == request.auth.uid;
+      allow update, delete: if false;
     }
 
     // ---------- Operación del grifo ----------

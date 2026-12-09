@@ -50,10 +50,11 @@ function itemsCliente(user: User): Item[] {
 
 const itemsOperario: Item[] = [
   { ruta: '/(operario)/resumen', label: 'Resumen del día', icono: c => <IcoGrafico color={c} /> },
-  { ruta: '/(operario)/escanear-placa', label: 'Acreditar carga', icono: c => <IcoSurtidor color={c} /> },
-  { ruta: '/(operario)/validar-canje', label: 'Entregar canje', icono: c => <IcoRegalo color={c} /> },
-  { ruta: '/(operario)/precios', label: 'Precios y horario del grifo', icono: c => <IcoDinero color={c} /> },
-  { ruta: '/(operario)/incidencias', label: 'Incidencias', icono: c => <IcoAlerta color={c} /> },
+  { ruta: '/(operario)/canjes', label: 'Canjes por placa', icono: c => <IcoRegalo color={c} /> },
+  { ruta: '/(operario)/estado-grifo', label: 'Estado del grifo (stock y cola)', icono: c => <IcoAlerta color={c} /> },
+  { ruta: '/(operario)/promociones', label: 'Promociones', icono: c => <IcoEstrella color={c} /> },
+  { ruta: '/(operario)/precios', label: 'Precios y horario', icono: c => <IcoDinero color={c} /> },
+  { ruta: '/(operario)/incidencias', label: 'Incidencias', icono: c => <IcoSurtidor color={c} /> },
   { ruta: '/(operario)/registro-turno', label: 'Mi turno', icono: c => <IcoReloj color={c} /> },
   { ruta: '/(operario)/perfil', label: 'Mi perfil', icono: c => <IcoUsuario color={c} /> },
 ]

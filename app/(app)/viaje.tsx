@@ -275,6 +275,15 @@ export default function ViajeScreen() {
                     <Text style={styles.grifoDireccion} numberOfLines={1}>
                       {grifo.direccion}
                     </Text>
+                    {grifo.estadoActual && grifo.estadoActual.actualizadoEn?.toMillis && Date.now() - grifo.estadoActual.actualizadoEn.toMillis() < 4 * 3600000 ? (
+                      <Text style={styles.enVivo} numberOfLines={1}>
+                        {grifo.estadoActual.colaMinutos ? `Cola ~${grifo.estadoActual.colaMinutos} min` : 'Sin cola'}
+                        {grifo.estadoActual.sinStock?.length ? ` · Agotado: ${grifo.estadoActual.sinStock.join(', ')}` : ''}
+                      </Text>
+                    ) : null}
+                    {(grifo.promociones ?? []).some(p => p.hasta > Date.now()) && (
+                      <Text style={styles.promoTxt} numberOfLines={1}>Promo: {(grifo.promociones ?? []).find(p => p.hasta > Date.now())?.titulo}</Text>
+                    )}
                     <View style={styles.grifoMeta}>
                       {grifo.distanciaTexto ? (
                         <>
@@ -354,6 +363,8 @@ export default function ViajeScreen() {
 }
 
 const styles = StyleSheet.create({
+  enVivo: { fontSize: 12, color: '#15803D', fontWeight: '700', marginTop: 2 },
+  promoTxt: { fontSize: 12, color: Colors.orange, fontWeight: '700', marginTop: 2 },
   mapaRuta: { height: 260, borderRadius: 16, overflow: 'hidden', marginBottom: 16, borderWidth: 1, borderColor: Colors.border },
   rutaResumen: { position: 'absolute', left: 10, right: 10, bottom: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: Colors.white, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, elevation: 3 },
   rutaResumenTxt: { fontSize: 13, fontWeight: '700', color: Colors.navy },

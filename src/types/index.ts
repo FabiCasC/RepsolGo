@@ -48,6 +48,10 @@ export interface Grifo {
   horario: string
   tienda: boolean
   operador: string
+  /** Estado en tiempo real reportado por el operario */
+  estadoActual?: EstadoGrifo | null
+  /** Promociones vigentes publicadas por el operario */
+  promociones?: Promocion[]
   limpieza: number
   atencion: number
   velocidad: number
@@ -56,6 +60,24 @@ export interface Grifo {
   distancia?: string
   distanciaMetros?: number
   esFavorito?: boolean
+}
+
+/** grifos/{id}.estadoActual */
+export interface EstadoGrifo {
+  sinStock: string[]
+  colaMinutos: number
+  aviso: string
+  actualizadoEn?: { toMillis: () => number; toDate: () => Date } | null
+  actualizadoPor?: string
+}
+
+/** grifos/{id}.promociones[] */
+export interface Promocion {
+  id: string
+  titulo: string
+  descripcion: string
+  /** Fin de la vigencia en milisegundos */
+  hasta: number
 }
 
 /** combustibles/{id} */

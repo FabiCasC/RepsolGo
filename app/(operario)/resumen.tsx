@@ -7,7 +7,8 @@ import { BotonMenu } from '../../src/components/nav/BotonMenu'
 import { FirestoreService } from '../../src/services/firestore.service'
 import { useAuthStore } from '../../src/store/auth.store'
 import { TURNOS } from '../../src/constants/turnos'
-import { IcoSurtidor, IcoRegalo, IcoDinero, IcoAlerta, IcoReloj } from '../../src/components/ui/Iconos'
+import { IcoRegalo, IcoDinero, IcoAlerta, IcoReloj, IcoEstrella } from '../../src/components/ui/Iconos'
+import { useGrifoOperario } from '../../src/hooks/useGrifoOperario'
 
 const hoy0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime() }
 
@@ -15,44 +16,44 @@ const hoy0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getT
 export default function ResumenOperario() {
   const router = useRouter()
   const user = useAuthStore(s => s.user)
-  const [datos, setDatos] = useState({ acreditaciones: 0, ventas: 0, puntos: 0, canjes: 0, enTurno: false, desde: '' })
-  const [ultimas, setUltimas] = useState<{ id: string; total: number | null; puntos: number; hora: string }[]>([])
+  const { grifo, recargar } = useGrifoOperario()
+  const [datos, setDatos] = useState({ canjes: 0, puntos: 0, enTurno: false, desde: '' })
+  const [ultimas, setUltimas] = useState<{ id: string; nombre: string; cliente: string; placa: string; puntos: number; hora: string }[]>([])
   const [refrescando, setRefrescando] = useState(false)
 
   const cargar = useCallback(async () => {
     if (!user) return
     try {
-      const [act, turnos] = await Promise.all([FirestoreService.actividadOperario(user.id), FirestoreService.getTurnos(user.id)])
-      const desde = hoy0()
-      const acrHoy = act.acreditaciones.filter(a => (a.createdAt?.toMillis?.() ?? 0) >= desde)
-      const canHoy = act.canjes.filter(c => (c.entregadoEn?.toMillis?.() ?? 0) >= desde)
+      const [entregas, turnos] = await Promise.all([FirestoreService.entregasOperario(user.id), FirestoreService.getTurnos(user.id)])
+      await recargar()
+      const deHoy = entregas.filter(e => (e.createdAt?.toMillis?.() ?? 0) >= hoy0())
       const ultimo = turnos[0]
       setDatos({
-        acreditaciones: acrHoy.length,
-        ventas: acrHoy.reduce((s, a) => s + (a.total ?? 0), 0),
-        puntos: acrHoy.reduce((s, a) => s + (a.puntos ?? 0), 0),
-        canjes: canHoy.length,
+        canjes: deHoy.length,
+        puntos: deHoy.reduce((s, e) => s + (e.puntos ?? 0), 0),
         enTurno: ultimo?.tipo === 'entrada',
         desde: ultimo?.tipo === 'entrada' ? ultimo.timestamp?.toDate?.().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }) ?? '' : '',
       })
-      setUltimas(acrHoy
-        .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0))
-        .slice(0, 8)
-        .map(a => ({ id: a.id, total: a.total, puntos: a.puntos, hora: a.createdAt?.toDate?.().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }) ?? '' })))
+      setUltimas(deHoy.slice(0, 8).map(e => ({
+        id: e.id, nombre: e.nombre, cliente: e.clienteNombre, placa: e.placa, puntos: e.puntos,
+        hora: e.createdAt?.toDate?.().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }) ?? '',
+      })))
     } catch (e) {
       console.warn('[Resumen]', e)
     } finally {
       setRefrescando(false)
     }
-  }, [user])
+  }, [user, recargar])
 
   useFocusEffect(useCallback(() => { cargar() }, [cargar]))
 
+  const estado = grifo?.estadoActual
+  const promos = (grifo?.promociones ?? []).filter(p => p.hasta > Date.now())
   const accesos = [
-    { label: 'Acreditar carga', sub: 'Busca la placa del cliente', ruta: '/(operario)/escanear-placa', icono: <IcoSurtidor color={Colors.orange} size={26} /> },
-    { label: 'Entregar canje', sub: 'Valida el código del cliente', ruta: '/(operario)/validar-canje', icono: <IcoRegalo color={Colors.orange} size={26} /> },
-    { label: 'Precios y horario', sub: 'Actualiza tu grifo', ruta: '/(operario)/precios', icono: <IcoDinero color={Colors.orange} size={26} /> },
-    { label: 'Reportar incidencia', sub: 'Derrames, fallas, accidentes', ruta: '/(operario)/incidencias', icono: <IcoAlerta color={Colors.orange} size={26} /> },
+    { label: 'Canjes por placa', sub: 'Entrega premios a clientes', ruta: '/(operario)/canjes', icono: <IcoRegalo color={Colors.orange} size={26} /> },
+    { label: 'Estado del grifo', sub: 'Stock, cola y avisos', ruta: '/(operario)/estado-grifo', icono: <IcoAlerta color={Colors.orange} size={26} /> },
+    { label: 'Promociones', sub: `${promos.length} activa${promos.length === 1 ? '' : 's'}`, ruta: '/(operario)/promociones', icono: <IcoEstrella color={Colors.orange} size={26} /> },
+    { label: 'Precios y horario', sub: 'Combustibles del grifo', ruta: '/(operario)/precios', icono: <IcoDinero color={Colors.orange} size={26} /> },
   ]
 
   return (
@@ -77,12 +78,18 @@ export default function ResumenOperario() {
         contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
         refreshControl={<RefreshControl refreshing={refrescando} onRefresh={() => { setRefrescando(true); cargar() }} tintColor={Colors.orange} />}
       >
+        <Text style={styles.seccion}>Lo que ven los clientes ahora</Text>
+        <TouchableOpacity style={styles.estadoCard} onPress={() => router.push('/(operario)/estado-grifo')} activeOpacity={0.85}>
+          <Text style={styles.estadoLinea}>Cola: <Text style={styles.estadoB}>{estado ? (estado.colaMinutos ? `${estado.colaMinutos} min` : 'sin cola') : 'sin reportar'}</Text></Text>
+          <Text style={styles.estadoLinea}>Agotado: <Text style={styles.estadoB}>{estado?.sinStock?.length ? estado.sinStock.join(', ') : 'nada'}</Text></Text>
+          {estado?.aviso ? <Text style={styles.estadoLinea}>Aviso: <Text style={styles.estadoB}>{estado.aviso}</Text></Text> : null}
+          <Text style={styles.estadoLinea}>Promociones activas: <Text style={styles.estadoB}>{promos.length}</Text></Text>
+        </TouchableOpacity>
+
         <Text style={styles.seccion}>Hoy</Text>
         <View style={styles.kpis}>
-          <View style={styles.kpi}><Text style={styles.kpiNum}>{datos.acreditaciones}</Text><Text style={styles.kpiLbl}>cargas acreditadas</Text></View>
-          <View style={styles.kpi}><Text style={styles.kpiNum}>S/ {datos.ventas.toFixed(2)}</Text><Text style={styles.kpiLbl}>en ventas con puntos</Text></View>
-          <View style={styles.kpi}><Text style={styles.kpiNum}>{datos.puntos.toLocaleString('es-PE')}</Text><Text style={styles.kpiLbl}>puntos otorgados</Text></View>
           <View style={styles.kpi}><Text style={styles.kpiNum}>{datos.canjes}</Text><Text style={styles.kpiLbl}>canjes entregados</Text></View>
+          <View style={styles.kpi}><Text style={styles.kpiNum}>{datos.puntos.toLocaleString('es-PE')}</Text><Text style={styles.kpiLbl}>puntos canjeados</Text></View>
         </View>
 
         <Text style={styles.seccion}>Accesos rápidos</Text>
@@ -96,14 +103,13 @@ export default function ResumenOperario() {
           ))}
         </View>
 
-        <Text style={styles.seccion}>Últimas acreditaciones</Text>
-        {ultimas.length === 0 && <Text style={styles.vacio}>Aún no acreditas cargas hoy.</Text>}
+        <Text style={styles.seccion}>Últimos canjes entregados</Text>
+        {ultimas.length === 0 && <Text style={styles.vacio}>Aún no entregas canjes hoy.</Text>}
         {ultimas.map(u => (
           <View key={u.id} style={styles.fila}>
             <Text style={styles.filaHora}>{u.hora}</Text>
-            <Text style={styles.filaTxt} numberOfLines={1}>Boleta {u.id.split('-').slice(2).join('-')}</Text>
-            <Text style={styles.filaMonto}>{u.total != null ? `S/ ${u.total.toFixed(2)}` : ''}</Text>
-            <Text style={styles.filaPts}>+{u.puntos}</Text>
+            <Text style={styles.filaTxt} numberOfLines={1}>{u.nombre} · {u.cliente} ({u.placa})</Text>
+            <Text style={styles.filaPts}>-{u.puntos}</Text>
           </View>
         ))}
       </ScrollView>
@@ -112,6 +118,9 @@ export default function ResumenOperario() {
 }
 
 const styles = StyleSheet.create({
+  estadoCard: { backgroundColor: Colors.white, borderRadius: 14, padding: 14, borderWidth: 1.5, borderColor: Colors.border, marginBottom: 12, gap: 4 },
+  estadoLinea: { fontSize: 13, color: Colors.textSecondary },
+  estadoB: { fontWeight: '800', color: Colors.navy },
   safe: { flex: 1, backgroundColor: Colors.surface },
   header: { backgroundColor: Colors.navy, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 18 },
   hola: { color: Colors.white, fontSize: 20, fontWeight: '800' },

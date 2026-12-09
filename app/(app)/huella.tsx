@@ -84,7 +84,7 @@ export default function HuellaCarbonoScreen() {
         nombre: item.nombre,
         puntos: item.puntos,
         canjeId: `comp_${item.id}`,
-      }, user.nombre);
+      });
       setPuntos(p => p - item.puntos);
       Alert.alert('¡Canje exitoso!', `Has canjeado "${item.nombre}". ¡Gracias por cuidar el planeta!`);
     } catch (e) {
