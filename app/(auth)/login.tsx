@@ -8,6 +8,7 @@ import { BiometriaService } from '@/src/services/biometria.service';
 import Svg, { Path, Circle, Rect, Line } from 'react-native-svg';
 import { useAuthStore } from '@/src/store/auth.store';
 import { Colors } from '@/src/constants/colors';
+import { rutaInicial } from '../../src/utils/rutaInicial';
 
 function IcoEye({ visible, color = Colors.navy, size = 20 }: { visible: boolean; color?: string; size?: number }) {
   return (
@@ -39,7 +40,7 @@ export default function LoginScreen() {
   const { login, isLoading, isAuthenticated } = useAuthStore();
 
   useEffect(() => {
-    if (isAuthenticated) router.replace('/(app)/mapa');
+    if (isAuthenticated) router.replace(rutaInicial(useAuthStore.getState().user) as never);
   }, [isAuthenticated]);
 
   useEffect(() => {
@@ -52,7 +53,7 @@ export default function LoginScreen() {
     try {
       await login(cred.email, cred.password);
       BiometriaService.recordarSesion(cred.email, cred.password);
-      router.replace('/(app)/mapa');
+      router.replace(rutaInicial(useAuthStore.getState().user) as never);
     } catch {
       // La contraseña cambió desde que se activó la biometría
       await BiometriaService.desactivar();
@@ -69,7 +70,7 @@ export default function LoginScreen() {
     try {
       await login(email.trim(), password);
       BiometriaService.recordarSesion(email.trim(), password);
-      router.replace('/(app)/mapa');
+      router.replace(rutaInicial(useAuthStore.getState().user) as never);
     } catch (e: any) {
       Alert.alert('Error', e.message);
     }
