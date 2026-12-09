@@ -5,6 +5,8 @@ import {
   StyleSheet,
   ScrollView,
   ActivityIndicator,
+  TouchableOpacity,
+  Alert,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useRouter } from 'expo-router'
@@ -12,6 +14,7 @@ import Svg, { Path, Circle } from 'react-native-svg'
 import { Colors } from '../../../src/constants/colors'
 import { useAuthStore } from '../../../src/store/auth.store'
 import { FirestoreService } from '../../../src/services/firestore.service'
+import { ReportesService } from '../../../src/services/reportes.service'
 import { Timestamp } from '@firebase/firestore'
 
 interface Carga {
@@ -70,11 +73,13 @@ export default function HistorialScreen() {
   const user = useAuthStore(s => s.user)
   const [cargas, setCargas] = useState<Carga[]>([])
   const [loading, setLoading] = useState(true)
+  const [exportando, setExportando] = useState(false)
 
   useEffect(() => {
     if (!user?.id) return
     FirestoreService.getCargas(user.id)
-      .then(data => setCargas(data as Carga[]))
+      // Las cargas se guardan con createdAt; se usa como timestamp para la predicción
+      .then(data => setCargas(data.map((d: any) => ({ ...d, timestamp: d.timestamp ?? d.createdAt })) as Carga[]))
       .catch(() => {})
       .finally(() => setLoading(false))
   }, [user?.id])
@@ -82,11 +87,48 @@ export default function HistorialScreen() {
   const stats = calcularEstadisticas(cargas)
   const prediccion = predecirProximaCarga(cargas)
 
+  async function handleDescargarPDF() {
+    if (!user) return
+    setExportando(true)
+    try {
+      await ReportesService.exportarHistorialCargasPDF({
+        nombre: user.nombre,
+        email: user.email,
+        nivel: user.nivel,
+        cargas,
+        totalPuntos: stats?.totalPuntos ?? 0,
+        favCombustible: stats?.favCombustible ?? '—',
+        prediccion,
+      })
+    } catch (err: any) {
+      Alert.alert('No se pudo generar el PDF', err?.message ?? 'Intenta de nuevo.')
+    } finally {
+      setExportando(false)
+    }
+  }
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Historial inteligente</Text>
         <Text style={styles.headerSub}>Análisis de tus cargas de combustible</Text>
+        <TouchableOpacity
+          style={[styles.pdfBtn, (loading || exportando) && { opacity: 0.6 }]}
+          onPress={handleDescargarPDF}
+          disabled={loading || exportando}
+          activeOpacity={0.85}
+        >
+          {exportando ? (
+            <ActivityIndicator size="small" color={Colors.white} />
+          ) : (
+            <>
+              <Svg width={16} height={16} viewBox="0 0 24 24" fill="none">
+                <Path d="M12 3v12M7 10l5 5 5-5M5 21h14" stroke={Colors.white} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+              </Svg>
+              <Text style={styles.pdfBtnText}>Descargar PDF</Text>
+            </>
+          )}
+        </TouchableOpacity>
       </View>
 
       {loading ? (
@@ -169,6 +211,12 @@ const styles = StyleSheet.create({
   header: { backgroundColor: Colors.navy, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 24 },
   headerTitle: { fontSize: 22, fontWeight: '800', color: Colors.white },
   headerSub: { fontSize: 13, color: 'rgba(255,255,255,0.6)', marginTop: 4 },
+  pdfBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    alignSelf: 'flex-start', marginTop: 14, backgroundColor: Colors.orange,
+    borderRadius: 10, paddingHorizontal: 14, paddingVertical: 9, minWidth: 150,
+  },
+  pdfBtnText: { color: Colors.white, fontSize: 14, fontWeight: '700' },
   loadingContainer: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   predCard: {
     flexDirection: 'row', alignItems: 'center',

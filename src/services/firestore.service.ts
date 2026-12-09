@@ -25,6 +25,21 @@ export interface CargaData {
   puntos: number
 }
 
+export interface IdaData {
+  grifoId: string
+  grifoNombre: string
+  direccion: string
+  destinoLat: number
+  destinoLng: number
+  origenLat?: number
+  origenLng?: number
+  distanciaTexto?: string
+  duracionTexto?: string
+  polyline?: string
+}
+
+export type Ida = IdaData & { id: string; createdAt?: Timestamp }
+
 export interface CanjeData {
   nombre: string
   puntos: number
@@ -164,6 +179,8 @@ export const FirestoreService = {
     await updateDoc(userRef, {
       puntos: increment(cargaData.puntos),
     })
+    // Recalcular el nivel con el total actualizado de puntos
+    await this.recalcularNivel(uid)
     return docRef.id
   },
 
@@ -184,6 +201,7 @@ export const FirestoreService = {
     await updateDoc(userRef, {
       puntos: increment(-canje.puntos),
     })
+    await this.recalcularNivel(uid)
     const canjesRef = collection(db, 'users', uid, 'canjes')
     await addDoc(canjesRef, {
       ...canje,
@@ -282,6 +300,12 @@ export const FirestoreService = {
       return CANJES_DEFAULT
     }
     return snap.docs.map(d => d.data() as (typeof CANJES_DEFAULT)[0])
+  },
+
+  async recalcularNivel(uid: string): Promise<void> {
+    const snap = await getDoc(doc(db, 'users', uid))
+    const total = snap.exists() ? (snap.data().puntos ?? 0) : 0
+    await this.actualizarNivel(uid, total)
   },
 
   async actualizarNivel(uid: string, puntos: number): Promise<void> {
@@ -393,8 +417,8 @@ export const FirestoreService = {
   },
 
   async acreditarPuntosCliente(uid: string, puntos: number, cargaData: CargaData): Promise<void> {
+    // addCarga suma los puntos y recalcula el nivel con el total del cliente
     await this.addCarga(uid, { ...cargaData, puntos })
-    await this.actualizarNivel(uid, puntos)
   },
 
   async guardarIncidencia(data: {
@@ -493,5 +517,22 @@ export const FirestoreService = {
     const userSnap = await getDoc(doc(db, 'users', uid))
     if (!userSnap.exists()) return null
     return userSnap.data().grupoId ?? null
+  },
+
+  // --- Historial de idas a grifos ---
+  async registrarIda(uid: string, data: IdaData): Promise<string> {
+    // Firestore no acepta campos undefined: se eliminan antes de guardar
+    const limpio = Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined))
+    const ref = await addDoc(collection(db, 'users', uid, 'idas'), {
+      ...limpio,
+      createdAt: serverTimestamp(),
+    })
+    return ref.id
+  },
+
+  async getIdas(uid: string): Promise<Ida[]> {
+    const q = query(collection(db, 'users', uid, 'idas'), orderBy('createdAt', 'desc'))
+    const snap = await getDocs(q)
+    return snap.docs.map(d => ({ id: d.id, ...d.data() } as Ida))
   },
 }

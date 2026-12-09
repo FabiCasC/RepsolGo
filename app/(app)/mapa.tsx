@@ -9,7 +9,10 @@ import {
   Dimensions,
   Image,
   ScrollView,
+  Alert,
+  Linking,
 } from 'react-native'
+import { useRouter } from 'expo-router'
 import MapView, { Region, PROVIDER_GOOGLE } from 'react-native-maps'
 import Svg, { Path, Circle } from 'react-native-svg'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -74,6 +77,7 @@ function buildStaticMapUrl(
 
 export default function MapaScreen() {
   const user = useAuthStore(state => state.user)
+  const router = useRouter()
   const mapRef = useRef<MapView>(null)
   const [grifos, setGrifos] = useState<Grifo[]>([])
   const [selectedGrifo, setSelectedGrifo] = useState<Grifo | null>(null)
@@ -135,15 +139,59 @@ export default function MapaScreen() {
     if (selectedGrifo?.id === id) {
       setSelectedGrifo(prev => prev ? { ...prev, esFavorito: !prev.esFavorito } : null)
     }
-    if (user?.uid) {
+    if (user?.id) {
       try {
-        await FirestoreService.toggleFavorito(user.uid, id, {
+        await FirestoreService.toggleFavorito(user.id, id, {
           grifoId: id, nombre: grifo.nombre, direccion: grifo.direccion,
           latitude: grifo.latitude, longitude: grifo.longitude,
         })
       } catch (err) {
         console.error('Error guardando favorito:', err)
       }
+    }
+  }
+
+  async function handleComoLlegar(grifo: Grifo) {
+    const destino = { latitude: grifo.latitude, longitude: grifo.longitude }
+    let origen: { latitude: number; longitude: number } | null = null
+    if (locationReady) {
+      try {
+        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
+        origen = { latitude: loc.coords.latitude, longitude: loc.coords.longitude }
+      } catch {}
+    }
+    const urlNav = PlacesService.urlNavegacion(destino, origen)
+
+    if (!user?.id) {
+      Linking.openURL(urlNav)
+      return
+    }
+
+    try {
+      const ruta = origen ? await PlacesService.obtenerRuta(origen, destino) : null
+      await FirestoreService.registrarIda(user.id, {
+        grifoId: grifo.id,
+        grifoNombre: grifo.nombre,
+        direccion: grifo.direccion,
+        destinoLat: grifo.latitude,
+        destinoLng: grifo.longitude,
+        origenLat: origen?.latitude,
+        origenLng: origen?.longitude,
+        distanciaTexto: ruta?.distanciaTexto,
+        duracionTexto: ruta?.duracionTexto,
+        polyline: ruta?.polyline,
+      })
+      Alert.alert(
+        'Ida registrada',
+        `Tu ida a ${grifo.nombre} se guardó en tu historial de idas.`,
+        [
+          { text: 'Ver historial', onPress: () => router.push('/(app)/perfil/historial-idas') },
+          { text: 'Abrir Google Maps', onPress: () => Linking.openURL(urlNav) },
+        ]
+      )
+    } catch (err) {
+      console.error('Error registrando ida:', err)
+      Linking.openURL(urlNav)
     }
   }
 
@@ -315,6 +363,7 @@ export default function MapaScreen() {
         grifo={selectedGrifo}
         onClose={handleCloseSheet}
         onToggleFavorito={handleToggleFavorito}
+        onComoLlegar={handleComoLlegar}
       />
     </View>
   )

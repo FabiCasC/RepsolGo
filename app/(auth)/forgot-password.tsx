@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
-  ActivityIndicator, KeyboardAvoidingView, Platform,
+  ActivityIndicator, KeyboardAvoidingView, Platform, Alert,
 } from 'react-native';
 import { router } from 'expo-router';
 import Svg, { Path, Circle, Polyline } from 'react-native-svg'
@@ -52,7 +52,8 @@ export default function ForgotPasswordScreen() {
         setSentCode(code);
         setSent(true);
       } else {
-        Alert.alert('Error', e.message);
+        const detalle = e?.text ?? e?.message ?? 'No se pudo enviar el correo.';
+        Alert.alert('Error', `No se pudo enviar el código. ${detalle}`);
       }
     } finally {
       setLoading(false);

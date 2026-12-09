@@ -204,6 +204,7 @@ export default function PerfilScreen() {
           <MenuItem icon={<IcoBox />} label="Mis cargas" onPress={() => router.push('/(app)/perfil/mis-cargas')} />
           <MenuItem icon={<IcoHeart />} label="Mis favoritos" onPress={() => router.push('/(app)/perfil/mis-favoritos')} />
           <MenuItem icon={<IcoFileText />} label="Historial inteligente" onPress={() => router.push('/(app)/perfil/historial')} />
+          <MenuItem icon={<IcoBox />} label="Historial de idas" onPress={() => router.push('/(app)/perfil/historial-idas')} />
           <MenuItem icon={<IcoBox />} label="Cuenta grupal" onPress={() => router.push('/(app)/perfil/cuenta-grupal')} last />
         </Section>
 

@@ -261,6 +261,77 @@ export const PlacesService = {
   },
 
   /**
+   * Ruta en auto entre dos puntos (Google Directions).
+   * Devuelve la polilínea codificada para dibujarla en un mapa, o null si falla.
+   */
+  async obtenerRuta(
+    origen: LatLng,
+    destino: LatLng
+  ): Promise<{ polyline: string; distanciaTexto: string; duracionTexto: string } | null> {
+    const key = getApiKey()
+    if (!key) return null
+    try {
+      const url =
+        `${DIRECTIONS_BASE}` +
+        `?origin=${origen.latitude},${origen.longitude}` +
+        `&destination=${destino.latitude},${destino.longitude}` +
+        `&mode=driving&language=es&key=${key}`
+      const res = await fetch(url)
+      const data = await res.json()
+      if (data.status !== 'OK' || !data.routes?.length) {
+        console.warn('[PlacesService] obtenerRuta status:', data.status)
+        return null
+      }
+      const ruta = data.routes[0]
+      const leg = ruta.legs[0]
+      return {
+        polyline: ruta.overview_polyline?.points ?? '',
+        distanciaTexto: leg.distance?.text ?? '',
+        duracionTexto: leg.duration?.text ?? '',
+      }
+    } catch (err) {
+      console.warn('[PlacesService] obtenerRuta error:', err)
+      return null
+    }
+  },
+
+  /**
+   * URL de Google Static Maps con la ruta de una ida (origen A en azul, grifo R en naranja).
+   */
+  urlMapaIda(
+    ida: { destinoLat: number; destinoLng: number; origenLat?: number; origenLng?: number; polyline?: string },
+    width: number,
+    height: number
+  ): string {
+    const key = getApiKey()
+    const params: string[] = [
+      `size=${Math.round(width)}x${Math.round(height)}`,
+      'scale=2',
+      'maptype=roadmap',
+      `markers=${encodeURIComponent(`color:0xFF8200|label:R|${ida.destinoLat},${ida.destinoLng}`)}`,
+    ]
+    const tieneOrigen = typeof ida.origenLat === 'number' && typeof ida.origenLng === 'number'
+    if (tieneOrigen) {
+      params.push(`markers=${encodeURIComponent(`color:0x041E42|label:A|${ida.origenLat},${ida.origenLng}`)}`)
+      if (ida.polyline) {
+        params.push(`path=${encodeURIComponent(`color:0x1F6FEBFF|weight:5|enc:${ida.polyline}`)}`)
+      } else {
+        params.push(`path=${encodeURIComponent(`color:0x1F6FEBFF|weight:4|${ida.origenLat},${ida.origenLng}|${ida.destinoLat},${ida.destinoLng}`)}`)
+      }
+    } else {
+      params.push(`center=${ida.destinoLat},${ida.destinoLng}`, 'zoom=15')
+    }
+    params.push(`key=${key}`)
+    return `https://maps.googleapis.com/maps/api/staticmap?${params.join('&')}`
+  },
+
+  /** Enlace para abrir la navegación en Google Maps hacia el grifo */
+  urlNavegacion(destino: LatLng, origen?: LatLng | null): string {
+    const o = origen ? `&origin=${origen.latitude},${origen.longitude}` : ''
+    return `https://www.google.com/maps/dir/?api=1${o}&destination=${destino.latitude},${destino.longitude}&travelmode=driving`
+  },
+
+  /**
    * ✅ Autocomplete de lugares usando Google Places Autocomplete API
    * Devuelve hasta 5 sugerencias de lugares para el texto ingresado.
    * Componente: búsqueda de destinos en viaje.tsx

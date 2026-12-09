@@ -14,9 +14,10 @@ interface GrifoBottomSheetProps {
   grifo: Grifo | null
   onClose: () => void
   onToggleFavorito: (id: string) => void
+  onComoLlegar?: (grifo: Grifo) => void
 }
 
-export function GrifoBottomSheet({ grifo, onClose, onToggleFavorito }: GrifoBottomSheetProps) {
+export function GrifoBottomSheet({ grifo, onClose, onToggleFavorito, onComoLlegar }: GrifoBottomSheetProps) {
   const translateY = useRef(new Animated.Value(300)).current
 
   useEffect(() => {
@@ -81,7 +82,11 @@ export function GrifoBottomSheet({ grifo, onClose, onToggleFavorito }: GrifoBott
       </View>
 
       <View style={styles.actions}>
-        <TouchableOpacity style={styles.btnPrimary} activeOpacity={0.85}>
+        <TouchableOpacity
+          style={styles.btnPrimary}
+          activeOpacity={0.85}
+          onPress={() => onComoLlegar?.(grifo)}
+        >
           <Text style={styles.btnPrimaryText}>Cómo llegar</Text>
         </TouchableOpacity>
         <TouchableOpacity style={styles.btnClose} onPress={onClose} activeOpacity={0.8}>
