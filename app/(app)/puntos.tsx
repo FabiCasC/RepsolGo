@@ -35,12 +35,12 @@ export default function PuntosScreen() {
   const [refreshing, setRefreshing] = useState(false)
 
   const cargarDatos = useCallback(async () => {
-    if (!user?.uid) return
+    if (!user?.id) return
     try {
       const [canjesData, cargasData, balanceData] = await Promise.all([
         FirestoreService.getCanjesDisponibles(),
-        FirestoreService.getCargas(user.uid),
-        FirestoreService.getBalance(user.uid),
+        FirestoreService.getCargas(user.id),
+        FirestoreService.getBalance(user.id),
       ])
 
       const canjesMapped: Canje[] = canjesData.map(c => ({
@@ -67,7 +67,7 @@ export default function PuntosScreen() {
     } catch (error) {
       console.error('Error cargando puntos:', error)
     }
-  }, [user?.uid])
+  }, [user?.id])
 
   useEffect(() => {
     setLoading(true)
@@ -81,7 +81,7 @@ export default function PuntosScreen() {
   }, [cargarDatos])
 
   async function handleCanje(canje: Canje) {
-    if (!user?.uid) return
+    if (!user?.id) return
     const puntosActuales = balance?.total ?? user?.puntos ?? 0
     if (puntosActuales < canje.puntos) {
       Alert.alert('Puntos insuficientes', `Necesitas ${canje.puntos} puntos. Tienes ${puntosActuales}.`)
@@ -96,7 +96,7 @@ export default function PuntosScreen() {
           text: 'Canjear',
           onPress: async () => {
             try {
-              await FirestoreService.canjearPuntos(user.uid, {
+              await FirestoreService.canjearPuntos(user.id, {
                 nombre: canje.nombre,
                 puntos: canje.puntos,
                 canjeId: canje.id,

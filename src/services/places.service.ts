@@ -1,14 +1,16 @@
 import { FirestoreService } from './firestore.service'
 import type { Grifo } from '../types'
 
-const DIRECTIONS_BASE = 'https://maps.googleapis.com/maps/api/directions/json'
-const GEOCODE_BASE = 'https://maps.googleapis.com/maps/api/geocode/json'
-const AUTOCOMPLETE_BASE = 'https://maps.googleapis.com/maps/api/place/autocomplete/json'
-
-// ✅ FIX: hardcoded key — process.env.GOOGLE_MAPS_API_KEY siempre es undefined en Expo/RN
-function getApiKey(): string {
-  return 'AIzaSyBspcTEh828O90o862FewdtQeCek9MIXOk'
-}
+/**
+ * Servicios de mapas 100 % gratuitos (sin API key ni facturación):
+ * - Rutas: OSRM (Open Source Routing Machine) sobre datos de OpenStreetMap
+ * - Búsqueda de lugares y autocompletado: Photon (Komoot), también sobre OpenStreetMap
+ * - Grifos cercanos: catálogo local grifos-lima.json + fórmula de Haversine (sin red)
+ */
+const OSRM_BASE = 'https://router.project-osrm.org/route/v1/driving'
+const PHOTON_BASE = 'https://photon.komoot.io/api/'
+// Rectángulo que contiene al Perú (oeste, sur, este, norte) para limitar las búsquedas
+const BBOX_PERU = '-81.4,-18.4,-68.6,-0.03'
 
 export interface LatLng {
   latitude: number
@@ -22,11 +24,16 @@ export interface GrifoRuta extends Grifo {
   duracionTexto: string
 }
 
+export interface Ruta {
+  polyline: string
+  distanciaTexto: string
+  duracionTexto: string
+  distanciaMetros: number
+  duracionSegundos: number
+}
+
 /** Distancia en metros entre dos puntos (fórmula de Haversine) */
-function haversineMetros(
-  a: { latitude: number; longitude: number },
-  b: { latitude: number; longitude: number }
-): number {
+function haversineMetros(a: LatLng, b: LatLng): number {
   const R = 6371000
   const toRad = (deg: number) => (deg * Math.PI) / 180
   const dLat = toRad(b.latitude - a.latitude)
@@ -44,42 +51,55 @@ function formatDistancia(metros: number): string {
   return `${(metros / 1000).toFixed(1)} km`
 }
 
+function formatDuracion(segundos: number): string {
+  const min = Math.round(segundos / 60)
+  if (min < 60) return `${min} min`
+  const h = Math.floor(min / 60)
+  const m = min % 60
+  return m > 0 ? `${h} h ${m} min` : `${h} h`
+}
+
+/** Decodifica una polilínea (algoritmo de Google, mismo formato que usa OSRM) */
+function decodificarPolilinea(str: string): LatLng[] {
+  let idx = 0, lat = 0, lng = 0
+  const puntos: LatLng[] = []
+  while (idx < str.length) {
+    let b, shift = 0, result = 0
+    do { b = str.charCodeAt(idx++) - 63; result |= (b & 0x1f) << shift; shift += 5 } while (b >= 0x20)
+    lat += result & 1 ? ~(result >> 1) : result >> 1
+    shift = 0; result = 0
+    do { b = str.charCodeAt(idx++) - 63; result |= (b & 0x1f) << shift; shift += 5 } while (b >= 0x20)
+    lng += result & 1 ? ~(result >> 1) : result >> 1
+    puntos.push({ latitude: lat / 1e5, longitude: lng / 1e5 })
+  }
+  return puntos
+}
+
+function grifosLocales(): Grifo[] {
+  return require('../data/grifos-lima.json')
+}
+
 export const PlacesService = {
   /**
-   * Busca grifos Repsol reales cerca de una ubicación.
-   * Usa el JSON local (grifos-lima.json) con haversine — sin red requerida.
+   * Busca grifos Repsol cerca de una ubicación.
+   * Usa el JSON local (grifos-lima.json) con Haversine: no requiere red.
    */
-  async buscarGrifosCercanos(
-    ubicacion: LatLng,
-    radioMetros = 15000
-  ): Promise<Grifo[]> {
+  async buscarGrifosCercanos(ubicacion: LatLng, radioMetros = 15000): Promise<Grifo[]> {
     try {
-      const grifosLocales: Grifo[] = require('../data/grifos-lima.json')
-      const cercanos = grifosLocales
-        .map(g => ({
-          ...g,
-          distancia: formatDistancia(haversineMetros(ubicacion, g)),
-        }))
-        .filter(g => haversineMetros(ubicacion, g) <= radioMetros)
-        .sort((a, b) => haversineMetros(ubicacion, a) - haversineMetros(ubicacion, b))
-
-      if (cercanos.length > 0) return cercanos
-      // Si no hay nada en el radio, retornar todos ordenados por distancia
-      return grifosLocales
-        .map(g => ({
-          ...g,
-          distancia: formatDistancia(haversineMetros(ubicacion, g)),
-        }))
-        .sort((a, b) => haversineMetros(ubicacion, a) - haversineMetros(ubicacion, b))
+      const todos = grifosLocales()
+      const conDistancia = todos
+        .map(g => ({ g, d: haversineMetros(ubicacion, g) }))
+        .sort((a, b) => a.d - b.d)
+      const cercanos = conDistancia.filter(x => x.d <= radioMetros)
+      // Si no hay nada en el radio, se devuelven todos ordenados por distancia
+      return (cercanos.length > 0 ? cercanos : conDistancia).map(x => ({ ...x.g, distancia: formatDistancia(x.d) }))
     } catch (err) {
       console.error('[PlacesService] Error leyendo JSON local:', err)
       return FirestoreService.getGrifos()
     }
   },
 
-  /**
-   * Guarda o actualiza grifos en Firestore (upsert por id).
-   */
+  /** Guarda o actualiza grifos en Firestore (upsert por id). */
   async persistirGrifos(grifos: Grifo[]): Promise<void> {
     try {
       const { setDoc, doc } = await import('@firebase/firestore')
@@ -93,201 +113,42 @@ export const PlacesService = {
     }
   },
 
-  /**
-   * Geocodifica un texto de dirección/ciudad a coordenadas usando Geocoding API.
-   */
-  async geocodificar(texto: string, apiKey?: string): Promise<LatLng | null> {
-    const key = apiKey ?? getApiKey()
-    if (!key) return null
-
-    const url =
-      `${GEOCODE_BASE}?address=${encodeURIComponent(texto)}&language=es&key=${key}`
-
+  /** Convierte un texto (ciudad, distrito, dirección) en coordenadas usando Photon. */
+  async geocodificar(texto: string): Promise<LatLng | null> {
+    if (!texto?.trim()) return null
     try {
-      const res = await fetch(url)
+      const params = new URLSearchParams({ q: texto.trim(), limit: '1', bbox: BBOX_PERU })
+      const res = await fetch(`${PHOTON_BASE}?${params.toString()}`)
       const data = await res.json()
-      if (data.status === 'OK' && data.results.length > 0) {
-        const loc = data.results[0].geometry.location
-        return { latitude: loc.lat, longitude: loc.lng }
-      }
-      console.warn('[PlacesService] Geocode status:', data.status)
+      const f = data.features?.[0]
+      if (!f) return null
+      const [lng, lat] = f.geometry.coordinates
+      return { latitude: lat, longitude: lng }
     } catch (err) {
-      console.error('[PlacesService] geocode error:', err)
+      console.warn('[PlacesService] geocodificar error:', err)
+      return null
     }
-    return null
   },
 
-  /**
-   * Busca grifos Repsol a lo largo de una ruta (origen → destino).
-   * Usa Directions API para obtener waypoints de la ruta,
-   * luego filtra el JSON local (grifos-lima.json) por distancia haversine.
-   * No depende de Overpass ni de llamadas por waypoint — sin 502.
-   */
-  async buscarGrifosEnRuta(
-    origen: LatLng,
-    destino: string,
-    apiKey?: string
-  ): Promise<GrifoRuta[]> {
-    // Cargar datos locales (siempre disponibles, sin red)
-    let grifosLocales: Grifo[] = []
-    try {
-      grifosLocales = require('../data/grifos-lima.json')
-    } catch (err) {
-      console.error('[PlacesService] Error leyendo JSON local:', err)
-      grifosLocales = await FirestoreService.getGrifos()
-    }
-
-    const key = apiKey ?? getApiKey()
-
-    // Sin key: retornar todos los grifos locales ordenados por distancia al origen
-    if (!key) {
-      console.warn('[PlacesService] Sin API key — mostrando grifos locales por distancia')
-      return grifosLocales
-        .map(g => ({
-          ...g,
-          distanciaMetros: Math.round(haversineMetros(origen, g)),
-          duracionSegundos: 0,
-          distanciaTexto: formatDistancia(haversineMetros(origen, g)),
-          duracionTexto: 'Ver mapa',
-        }))
-        .sort((a, b) => a.distanciaMetros - b.distanciaMetros)
-    }
-
-    // 1. Geocodificar el destino
-    const destinoCoords = await PlacesService.geocodificar(destino, key)
-    if (!destinoCoords) {
-      console.warn('[PlacesService] No se pudo geocodificar:', destino, '— usando grifos locales')
-      return grifosLocales
-        .map(g => ({
-          ...g,
-          distanciaMetros: Math.round(haversineMetros(origen, g)),
-          duracionSegundos: 0,
-          distanciaTexto: formatDistancia(haversineMetros(origen, g)),
-          duracionTexto: 'Ver mapa',
-        }))
-        .sort((a, b) => a.distanciaMetros - b.distanciaMetros)
-    }
-
-    // 2. Obtener waypoints de la ruta con Directions API
-    const dirUrl =
-      `${DIRECTIONS_BASE}` +
-      `?origin=${origen.latitude},${origen.longitude}` +
-      `&destination=${destinoCoords.latitude},${destinoCoords.longitude}` +
-      `&language=es` +
-      `&key=${key}`
-
-    let rutaPuntos: LatLng[] = [origen, destinoCoords]
-    let legDistanciaTexto = ''
-    let legDuracionTexto = ''
-
-    try {
-      const res = await fetch(dirUrl)
-      const data = await res.json()
-      if (data.status === 'OK' && data.routes.length > 0) {
-        const leg = data.routes[0].legs[0]
-        legDistanciaTexto = leg.distance.text   // ej: "120 km"
-        legDuracionTexto = leg.duration.text    // ej: "1 hora 45 min"
-
-        // Waypoints cada ~30km
-        const steps = leg.steps ?? []
-        const puntos: LatLng[] = [origen]
-        let acum = 0
-        for (const step of steps) {
-          acum += step.distance.value
-          if (acum >= 30000) {
-            puntos.push({ latitude: step.end_location.lat, longitude: step.end_location.lng })
-            acum = 0
-          }
-        }
-        puntos.push(destinoCoords)
-        rutaPuntos = puntos
-      } else {
-        console.warn('[PlacesService] Directions status:', data.status, '— usando línea recta')
-      }
-    } catch (err) {
-      console.error('[PlacesService] directions error:', err)
-    }
-
-    // 3. Filtrar grifos locales dentro de 15km de cualquier waypoint (haversine)
-    const RADIO_RUTA_M = 15000
-    const grifoMap = new Map<string, GrifoRuta>()
-    const totalPuntos = rutaPuntos.length - 1 || 1
-    const distanciaTotal = parseFloat(legDistanciaTexto) || 0
-
-    for (let i = 0; i < rutaPuntos.length; i++) {
-      const punto = rutaPuntos[i]
-      for (const grifo of grifosLocales) {
-        if (grifoMap.has(grifo.id)) continue
-        const distAlPunto = haversineMetros(punto, {
-          latitude: grifo.latitude,
-          longitude: grifo.longitude,
-        })
-        if (distAlPunto <= RADIO_RUTA_M) {
-          const distRutaKm =
-            distanciaTotal > 0
-              ? Math.round((i / totalPuntos) * distanciaTotal)
-              : Math.round(haversineMetros(origen, grifo) / 1000)
-          grifoMap.set(grifo.id, {
-            ...grifo,
-            distanciaMetros: distRutaKm * 1000,
-            duracionSegundos: 0,
-            distanciaTexto: distRutaKm > 0 ? `~${distRutaKm} km` : 'Al inicio',
-            duracionTexto: legDuracionTexto || 'Ver mapa',
-          })
-        }
-      }
-    }
-
-    let resultado = Array.from(grifoMap.values()).sort(
-      (a, b) => a.distanciaMetros - b.distanciaMetros
-    )
-
-    // Si no hay resultados (destino fuera del rango de los grifos locales),
-    // mostrar todos ordenados por distancia al origen — siempre útil
-    if (resultado.length === 0) {
-      console.warn('[PlacesService] Sin grifos en ruta — mostrando todos los locales')
-      resultado = grifosLocales
-        .map(g => ({
-          ...g,
-          distanciaMetros: Math.round(haversineMetros(origen, g)),
-          duracionSegundos: 0,
-          distanciaTexto: formatDistancia(haversineMetros(origen, g)),
-          duracionTexto: legDuracionTexto || 'Ver mapa',
-        }))
-        .sort((a, b) => a.distanciaMetros - b.distanciaMetros)
-    }
-
-    return resultado
-  },
-
-  /**
-   * Ruta en auto entre dos puntos (Google Directions).
-   * Devuelve la polilínea codificada para dibujarla en un mapa, o null si falla.
-   */
-  async obtenerRuta(
-    origen: LatLng,
-    destino: LatLng
-  ): Promise<{ polyline: string; distanciaTexto: string; duracionTexto: string } | null> {
-    const key = getApiKey()
-    if (!key) return null
+  /** Ruta en auto entre dos puntos con OSRM. Devuelve la polilínea codificada, distancia y duración. */
+  async obtenerRuta(origen: LatLng, destino: LatLng, simplificada = false): Promise<Ruta | null> {
     try {
       const url =
-        `${DIRECTIONS_BASE}` +
-        `?origin=${origen.latitude},${origen.longitude}` +
-        `&destination=${destino.latitude},${destino.longitude}` +
-        `&mode=driving&language=es&key=${key}`
+        `${OSRM_BASE}/${origen.longitude},${origen.latitude};${destino.longitude},${destino.latitude}` +
+        `?overview=${simplificada ? 'simplified' : 'full'}&geometries=polyline`
       const res = await fetch(url)
       const data = await res.json()
-      if (data.status !== 'OK' || !data.routes?.length) {
-        console.warn('[PlacesService] obtenerRuta status:', data.status)
+      if (data.code !== 'Ok' || !data.routes?.length) {
+        console.warn('[PlacesService] OSRM:', data.code)
         return null
       }
-      const ruta = data.routes[0]
-      const leg = ruta.legs[0]
+      const r = data.routes[0]
       return {
-        polyline: ruta.overview_polyline?.points ?? '',
-        distanciaTexto: leg.distance?.text ?? '',
-        duracionTexto: leg.duration?.text ?? '',
+        polyline: r.geometry,
+        distanciaMetros: r.distance,
+        duracionSegundos: r.duration,
+        distanciaTexto: formatDistancia(r.distance),
+        duracionTexto: formatDuracion(r.duration),
       }
     } catch (err) {
       console.warn('[PlacesService] obtenerRuta error:', err)
@@ -296,79 +157,87 @@ export const PlacesService = {
   },
 
   /**
-   * URL de Google Static Maps con la ruta de una ida (origen A en azul, grifo R en naranja).
+   * Busca grifos Repsol a lo largo de una ruta (origen → destino escrito por el usuario).
+   * 1) Photon convierte el destino en coordenadas, 2) OSRM calcula la ruta,
+   * 3) se toma un punto cada ~10 km y 4) se filtran los grifos locales a 15 km de esos puntos.
    */
-  urlMapaIda(
-    ida: { destinoLat: number; destinoLng: number; origenLat?: number; origenLng?: number; polyline?: string },
-    width: number,
-    height: number
-  ): string {
-    const key = getApiKey()
-    const params: string[] = [
-      `size=${Math.round(width)}x${Math.round(height)}`,
-      'scale=2',
-      'maptype=roadmap',
-      `markers=${encodeURIComponent(`color:0xFF8200|label:R|${ida.destinoLat},${ida.destinoLng}`)}`,
-    ]
-    const tieneOrigen = typeof ida.origenLat === 'number' && typeof ida.origenLng === 'number'
-    if (tieneOrigen) {
-      params.push(`markers=${encodeURIComponent(`color:0x041E42|label:A|${ida.origenLat},${ida.origenLng}`)}`)
-      if (ida.polyline) {
-        params.push(`path=${encodeURIComponent(`color:0x1F6FEBFF|weight:5|enc:${ida.polyline}`)}`)
-      } else {
-        params.push(`path=${encodeURIComponent(`color:0x1F6FEBFF|weight:4|${ida.origenLat},${ida.origenLng}|${ida.destinoLat},${ida.destinoLng}`)}`)
+  async buscarGrifosEnRuta(origen: LatLng, destino: string): Promise<GrifoRuta[]> {
+    const locales = grifosLocales()
+    const porDistanciaAlOrigen = (duracionTexto: string): GrifoRuta[] =>
+      locales
+        .map(g => {
+          const d = haversineMetros(origen, g)
+          return { ...g, distanciaMetros: Math.round(d), duracionSegundos: 0, distanciaTexto: formatDistancia(d), duracionTexto }
+        })
+        .sort((a, b) => a.distanciaMetros - b.distanciaMetros)
+
+    const destinoCoords = await PlacesService.geocodificar(destino)
+    if (!destinoCoords) return porDistanciaAlOrigen('Ver mapa')
+
+    const ruta = await PlacesService.obtenerRuta(origen, destinoCoords, true)
+    if (!ruta) return porDistanciaAlOrigen('Ver mapa')
+
+    // Puntos de la ruta separados ~10 km, con su distancia acumulada desde el origen
+    const puntos = decodificarPolilinea(ruta.polyline)
+    const muestras: { p: LatLng; km: number }[] = [{ p: origen, km: 0 }]
+    let acumulado = 0, desdeUltima = 0
+    for (let i = 1; i < puntos.length; i++) {
+      const tramo = haversineMetros(puntos[i - 1], puntos[i])
+      acumulado += tramo
+      desdeUltima += tramo
+      if (desdeUltima >= 10000) {
+        muestras.push({ p: puntos[i], km: acumulado / 1000 })
+        desdeUltima = 0
       }
-    } else {
-      params.push(`center=${ida.destinoLat},${ida.destinoLng}`, 'zoom=15')
     }
-    params.push(`key=${key}`)
-    return `https://maps.googleapis.com/maps/api/staticmap?${params.join('&')}`
+    muestras.push({ p: destinoCoords, km: acumulado / 1000 })
+
+    const RADIO_RUTA_M = 15000
+    const encontrados = new Map<string, GrifoRuta>()
+    for (const { p, km } of muestras) {
+      for (const g of locales) {
+        if (encontrados.has(g.id)) continue
+        if (haversineMetros(p, g) <= RADIO_RUTA_M) {
+          const kmRedondo = Math.round(km)
+          encontrados.set(g.id, {
+            ...g,
+            distanciaMetros: kmRedondo * 1000,
+            duracionSegundos: 0,
+            distanciaTexto: kmRedondo > 0 ? `~${kmRedondo} km` : 'Al inicio',
+            duracionTexto: ruta.duracionTexto,
+          })
+        }
+      }
+    }
+    const resultado = Array.from(encontrados.values()).sort((a, b) => a.distanciaMetros - b.distanciaMetros)
+    return resultado.length > 0 ? resultado : porDistanciaAlOrigen(ruta.duracionTexto)
   },
 
-  /** Enlace para abrir la navegación en Google Maps hacia el grifo */
+  /** Enlace para abrir la navegación en la app de mapas del celular */
   urlNavegacion(destino: LatLng, origen?: LatLng | null): string {
     const o = origen ? `&origin=${origen.latitude},${origen.longitude}` : ''
     return `https://www.google.com/maps/dir/?api=1${o}&destination=${destino.latitude},${destino.longitude}&travelmode=driving`
   },
 
-  /**
-   * ✅ Autocomplete de lugares usando Google Places Autocomplete API
-   * Devuelve hasta 5 sugerencias de lugares para el texto ingresado.
-   * Componente: búsqueda de destinos en viaje.tsx
-   */
+  /** Hasta 5 sugerencias de lugares en el Perú mientras el usuario escribe (Photon). */
   async autocomplete(texto: string): Promise<string[]> {
-    const key = getApiKey()
-    if (!key) {
-      console.warn('[PlacesService] Sin API key — autocomplete no disponible')
-      return []
-    }
     if (!texto || texto.trim().length < 2) return []
-
     try {
-      const params = new URLSearchParams({
-        input: texto.trim(),
-        key,
-        language: 'es',
-        components: 'country:pe', // limitar a Perú
-        types: '(cities)',        // ciudades y localidades para destinos de viaje
-      })
-      const url = `${AUTOCOMPLETE_BASE}?${params.toString()}`
-      const resp = await fetch(url)
-      if (!resp.ok) {
-        console.warn('[PlacesService] Autocomplete HTTP error:', resp.status)
-        return []
+      const params = new URLSearchParams({ q: texto.trim(), limit: '8', bbox: BBOX_PERU })
+      const res = await fetch(`${PHOTON_BASE}?${params.toString()}`)
+      if (!res.ok) return []
+      const data = await res.json()
+      const sugerencias: string[] = []
+      for (const f of data.features ?? []) {
+        const p = f.properties ?? {}
+        const partes = [p.name, p.city !== p.name ? p.city : null, p.state].filter(Boolean)
+        const texto = partes.join(', ')
+        if (texto && !sugerencias.includes(texto)) sugerencias.push(texto)
+        if (sugerencias.length === 5) break
       }
-      const data = await resp.json()
-      if (data.status !== 'OK' && data.status !== 'ZERO_RESULTS') {
-        console.warn('[PlacesService] Autocomplete status:', data.status)
-        return []
-      }
-      // Extraer description de cada predicción
-      return (data.predictions ?? [])
-        .slice(0, 5)
-        .map((p: { description: string }) => p.description)
+      return sugerencias
     } catch (err) {
-      console.warn('[PlacesService] Autocomplete error:', err)
+      console.warn('[PlacesService] autocomplete error:', err)
       return []
     }
   },

@@ -5,8 +5,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import Svg, { Path, Circle, Rect, Lock, Polyline, ChevronRight } from 'react-native-svg';
-import * as LocalAuthentication from 'expo-local-authentication';
+import Svg, { Path, Circle, Rect, Polyline } from 'react-native-svg';
+import { BiometriaService } from '@/src/services/biometria.service';
 import { useAuthStore } from '@/src/store/auth.store';
 import { Colors } from '@/src/constants/colors';
 import { FirestoreService } from '@/src/services/firestore.service';
@@ -109,11 +109,16 @@ export default function PerfilScreen() {
   const { user, logout, updateUser } = useAuthStore();
   const [notifPush, setNotifPush] = useState(true);
   const [notifEmail, setNotifEmail] = useState(false);
+  const [bioActiva, setBioActiva] = useState(false);
+
+  useEffect(() => {
+    BiometriaService.estaActiva().then(setBioActiva).catch(() => setBioActiva(false));
+  }, []);
   const [stats, setStats] = useState({ puntos: 0, cargas: 0, retos: 0 });
 
   useEffect(() => {
-    if (!user?.uid && !user?.id) return;
-    const uid = user.uid ?? user.id;
+    if (!user?.id) return;
+    const uid = user.id;
     FirestoreService.getBalance(uid).then(bal => {
       setStats(prev => ({ ...prev, puntos: bal.total, cargas: bal.cargas }));
     }).catch(() => {});
@@ -121,20 +126,31 @@ export default function PerfilScreen() {
       const ganados = retosData.filter((r: any) => r.completado === true).length;
       setStats(prev => ({ ...prev, retos: ganados }));
     }).catch(() => {});
-  }, [user?.uid, user?.id]);
+  }, [user?.id]);
 
   async function handleToggleBiometric(val: boolean) {
-    if (val) {
-      const compatible = await LocalAuthentication.hasHardwareAsync();
-      const enrolled = await LocalAuthentication.isEnrolledAsync();
-      if (!compatible || !enrolled) {
-        Alert.alert('No disponible', 'Tu dispositivo no tiene biometría configurada.');
-        return;
-      }
-      const res = await LocalAuthentication.authenticateAsync({ promptMessage: 'Confirma tu identidad' });
-      if (!res.success) return;
+    if (!val) {
+      await BiometriaService.desactivar();
+      setBioActiva(false);
+      return;
     }
-    // biometría no disponible en versión actual
+    if (!(await BiometriaService.disponible())) {
+      Alert.alert('No disponible', 'Tu dispositivo no tiene huella o reconocimiento facial configurado.');
+      return;
+    }
+    // Confirmar identidad antes de vincular la huella con la cuenta
+    const verificado = await BiometriaService.autenticarSoloHuella();
+    if (!verificado) return;
+    const ok = await BiometriaService.activar();
+    if (!ok) {
+      Alert.alert(
+        'Vuelve a iniciar sesión',
+        'Para vincular tu huella, cierra sesión e ingresa con tu correo y contraseña. Luego activa esta opción.',
+      );
+      return;
+    }
+    setBioActiva(true);
+    Alert.alert('Acceso biométrico activado', 'La próxima vez podrás ingresar con tu huella o rostro.');
   }
 
   async function handleLogout() {
@@ -212,7 +228,7 @@ export default function PerfilScreen() {
           <MenuItem icon={<IcoFileText />} label="Comprobante electrónico" onPress={() => router.push('/(app)/factura')} />
           <MenuItem icon={<IcoHeart />} label="Ranking de grifos" onPress={() => router.push('/(app)/ranking')} />
           <MenuItem icon={<IcoTrophy />} label="Huella de carbono" onPress={() => router.push('/(app)/huella')} />
-          <MenuItem icon={<IcoBox />} label="Reclamar puntos (OCR)" onPress={() => router.push('/(app)/ocr-boleta')} last />
+          <MenuItem icon={<IcoBox />} label="Reclamar puntos con boleta" onPress={() => router.push('/(app)/escanear')} last />
         </Section>
 
         <Section title="Seguridad">
@@ -225,7 +241,7 @@ export default function PerfilScreen() {
               <Text style={styles.switchSub}>Huella o reconocimiento facial</Text>
             </View>
             <Switch
-              value={false}
+              value={bioActiva}
               onValueChange={handleToggleBiometric}
               trackColor={{ true: Colors.orange }}
               thumbColor="#fff"

@@ -4,7 +4,7 @@ import {
   Alert, KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator,
 } from 'react-native';
 import { router } from 'expo-router';
-import * as LocalAuthentication from 'expo-local-authentication';
+import { BiometriaService } from '@/src/services/biometria.service';
 import Svg, { Path, Circle, Rect, Line } from 'react-native-svg';
 import { useAuthStore } from '@/src/store/auth.store';
 import { Colors } from '@/src/constants/colors';
@@ -32,8 +32,9 @@ function IcoFingerprint({ color = Colors.navy, size = 20 }: { color?: string; si
 }
 
 export default function LoginScreen() {
-  const [email, setEmail] = useState('fabiana.castroc22@gmail.com');
-  const [password, setPassword] = useState('123456');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [bioActiva, setBioActiva] = useState(false);
   const [showPw, setShowPw] = useState(false);
   const { login, isLoading, isAuthenticated } = useAuthStore();
 
@@ -41,12 +42,23 @@ export default function LoginScreen() {
     if (isAuthenticated) router.replace('/(app)/mapa');
   }, [isAuthenticated]);
 
+  useEffect(() => {
+    BiometriaService.estaActiva().then(setBioActiva).catch(() => setBioActiva(false));
+  }, []);
+
   async function tryBiometric() {
-    const result = await LocalAuthentication.authenticateAsync({
-      promptMessage: 'Accede con tu huella o rostro',
-      cancelLabel: 'Usar contraseña',
-    });
-    if (result.success) router.replace('/(app)/mapa');
+    const cred = await BiometriaService.autenticar();
+    if (!cred) return;
+    try {
+      await login(cred.email, cred.password);
+      BiometriaService.recordarSesion(cred.email, cred.password);
+      router.replace('/(app)/mapa');
+    } catch {
+      // La contraseña cambió desde que se activó la biometría
+      await BiometriaService.desactivar();
+      setBioActiva(false);
+      Alert.alert('Acceso biométrico desactivado', 'Tu contraseña cambió. Ingresa con tu correo y contraseña, y vuelve a activar la huella desde tu perfil.');
+    }
   }
 
   async function handleLogin() {
@@ -56,6 +68,7 @@ export default function LoginScreen() {
     }
     try {
       await login(email.trim(), password);
+      BiometriaService.recordarSesion(email.trim(), password);
       router.replace('/(app)/mapa');
     } catch (e: any) {
       Alert.alert('Error', e.message);
@@ -116,6 +129,13 @@ export default function LoginScreen() {
             )}
           </TouchableOpacity>
 
+          {bioActiva && (
+            <TouchableOpacity style={[styles.btnOutline, styles.bioBtn]} onPress={tryBiometric} disabled={isLoading}>
+              <IcoFingerprint />
+              <Text style={styles.bioBtnText}>Ingresar con huella</Text>
+            </TouchableOpacity>
+          )}
+
 
           <View style={styles.registerRow}>
             <Text style={styles.registerText}>¿No tienes cuenta? </Text>
@@ -159,6 +179,8 @@ const styles = StyleSheet.create({
     alignItems: 'center', marginBottom: 12,
   },
   btnPrimaryText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  bioBtn: { flexDirection: 'row', justifyContent: 'center', gap: 8 },
+  bioBtnText: { color: Colors.navy, fontSize: 15, fontWeight: '700' },
   btnOutline: {
     borderWidth: 1.5, borderColor: Colors.navy, borderRadius: 14, paddingVertical: 14,
     alignItems: 'center', marginBottom: 12,

@@ -144,7 +144,7 @@ export default function TurnoScreen() {
             </View>
           </View>
           <View style={styles.operarioBadge}>
-            <Text style={styles.operarioText}>{user?.name ?? 'Operario'}</Text>
+            <Text style={styles.operarioText}>{user?.nombre ?? 'Operario'}</Text>
           </View>
         </View>
 

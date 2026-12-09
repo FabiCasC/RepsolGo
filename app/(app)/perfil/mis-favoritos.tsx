@@ -12,7 +12,7 @@ import { useRouter } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Colors } from '../../../src/constants/colors'
 import { useAuthStore } from '../../../src/store/auth.store'
-import { GrifosService } from '../../../src/services/grifos.service'
+import { FirestoreService } from '../../../src/services/firestore.service'
 import type { Grifo } from '../../../src/types'
 
 function GrifoFavRow({ grifo, onRemove }: { grifo: Grifo; onRemove: (id: string) => void }) {
@@ -26,7 +26,7 @@ function GrifoFavRow({ grifo, onRemove }: { grifo: Grifo; onRemove: (id: string)
           <Text style={styles.grifoName}>{grifo.nombre}</Text>
           <Text style={styles.direccion}>{grifo.direccion}</Text>
           <Text style={styles.precio}>
-            {grifo.precios[0] ? `${grifo.precios[0].tipo}: S/${grifo.precios[0].precio}` : ''}
+            {grifo.precios?.[0] ? `${grifo.precios[0].tipo}: S/${grifo.precios[0].precio}` : ''}
           </Text>
         </View>
       </View>
@@ -47,8 +47,13 @@ export default function MisFavoritosScreen() {
   const loadFavoritos = useCallback(async () => {
     if (!user?.id) return
     try {
-      const data = await GrifosService.getFavoritos(user.id)
-      setFavoritos(data)
+      const data = await FirestoreService.getFavoritos(user.id)
+      // Los favoritos guardan solo datos básicos del grifo
+      setFavoritos(data.map(f => ({
+        id: f.grifoId, nombre: f.nombre, direccion: f.direccion,
+        latitude: f.latitude, longitude: f.longitude,
+        precios: [], tiempoEspera: '', abierto24h: false, distancia: '', esFavorito: true,
+      })))
     } catch {}
     finally {
       setLoading(false)
@@ -65,7 +70,10 @@ export default function MisFavoritosScreen() {
     const grifo = favoritos.find(g => g.id === grifoId)
     if (!grifo) return
     try {
-      await GrifosService.toggleFavorito(user.id, grifo)
+      await FirestoreService.toggleFavorito(user.id, grifo.id, {
+        grifoId: grifo.id, nombre: grifo.nombre, direccion: grifo.direccion,
+        latitude: grifo.latitude, longitude: grifo.longitude,
+      })
       setFavoritos(prev => prev.filter(g => g.id !== grifoId))
     } catch {}
   }

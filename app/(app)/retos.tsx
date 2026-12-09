@@ -53,13 +53,13 @@ export default function RetosScreen() {
   const [xpData, setXpData] = useState({ nivel: 1, xpActual: 0, xpTotal: 1000 })
 
   const cargarDatos = useCallback(async () => {
-    if (!user?.uid) return
+    if (!user?.id) return
     try {
-      await FirestoreService.seedRetosIniciales(user.uid)
+      await FirestoreService.seedRetosIniciales(user.id)
 
       const [retosData, balanceData] = await Promise.all([
-        FirestoreService.getRetos(user.uid),
-        FirestoreService.getBalance(user.uid),
+        FirestoreService.getRetos(user.id),
+        FirestoreService.getBalance(user.id),
       ])
 
       setRetos(retosData)
@@ -81,7 +81,7 @@ export default function RetosScreen() {
     } catch (error) {
       console.error('Error cargando retos:', error)
     }
-  }, [user?.uid])
+  }, [user?.id])
 
   useEffect(() => {
     setLoading(true)

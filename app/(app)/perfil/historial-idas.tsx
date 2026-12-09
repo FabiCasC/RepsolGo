@@ -5,7 +5,6 @@ import {
   StyleSheet,
   ScrollView,
   ActivityIndicator,
-  Image,
   TouchableOpacity,
   Dimensions,
   Linking,
@@ -18,6 +17,7 @@ import { Colors } from '../../../src/constants/colors'
 import { useAuthStore } from '../../../src/store/auth.store'
 import { FirestoreService, type Ida } from '../../../src/services/firestore.service'
 import { PlacesService } from '../../../src/services/places.service'
+import { LeafletMap } from '../../../src/components/mapa/LeafletMap'
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window')
 const MAP_WIDTH = Math.min(SCREEN_WIDTH - 32, 640)
@@ -49,8 +49,6 @@ function IcoRoute({ color = Colors.textMuted, size = 40 }: { color?: string; siz
 }
 
 function IdaCard({ ida }: { ida: Ida }) {
-  const [mapError, setMapError] = useState(false)
-  const mapUrl = PlacesService.urlMapaIda(ida, MAP_WIDTH, MAP_HEIGHT)
 
   function abrirNavegacion() {
     Linking.openURL(PlacesService.urlNavegacion({ latitude: ida.destinoLat, longitude: ida.destinoLng }))
@@ -58,19 +56,18 @@ function IdaCard({ ida }: { ida: Ida }) {
 
   return (
     <View style={styles.card}>
-      {mapError ? (
-        <View style={[styles.map, styles.mapFallback]}>
-          <IcoRoute color={Colors.navy} size={32} />
-          <Text style={styles.mapFallbackText}>No se pudo cargar el mapa</Text>
-        </View>
-      ) : (
-        <Image
-          source={{ uri: mapUrl }}
-          style={styles.map}
-          resizeMode="cover"
-          onError={() => setMapError(true)}
-        />
-      )}
+      {/* Mapa gratuito (OpenStreetMap) con la ruta de la ida */}
+      <LeafletMap
+        style={styles.map}
+        interactivo={false}
+        ajustar
+        ruta={ida.polyline ?? null}
+        origen={typeof ida.origenLat === 'number' && typeof ida.origenLng === 'number'
+          ? { latitude: ida.origenLat, longitude: ida.origenLng } : null}
+        destino={{ latitude: ida.destinoLat, longitude: ida.destinoLng }}
+        centro={{ latitude: ida.destinoLat, longitude: ida.destinoLng }}
+        zoom={15}
+      />
       <View style={styles.cardBody}>
         <Text style={styles.grifo} numberOfLines={1}>{ida.grifoNombre}</Text>
         <Text style={styles.direccion} numberOfLines={2}>{ida.direccion}</Text>

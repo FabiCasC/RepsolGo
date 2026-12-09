@@ -8,6 +8,7 @@ import {
 import { doc, setDoc, getDoc, updateDoc, serverTimestamp } from '@firebase/firestore'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { getFirebaseAuth, db } from '../lib/firebase'
+import { BiometriaService } from '../services/biometria.service'
 import type { User, NivelFidelizacion } from '../types'
 
 const SESSION_KEY = 'repsolgo_session'
@@ -94,6 +95,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const auth = getFirebaseAuth()
     await signOut(auth)
     await AsyncStorage.removeItem(SESSION_KEY)
+    // La huella sigue vinculada (credenciales cifradas); solo se borra la contraseña en memoria
+    BiometriaService.olvidarSesion()
     set({ user: null, isAuthenticated: false })
   },
 

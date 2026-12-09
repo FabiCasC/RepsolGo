@@ -12,7 +12,7 @@ import {
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import * as ImagePicker from 'expo-image-picker'
-import Svg, { Path, Circle } from 'react-native-svg'
+import Svg, { Path, Circle, Rect } from 'react-native-svg'
 import { Colors } from '../../src/constants/colors'
 import { Button } from '../../src/components/ui/Button'
 import { FirestoreService } from '../../src/services/firestore.service'
@@ -57,6 +57,22 @@ export default function IncidenciasScreen() {
   useEffect(() => {
     loadIncidencias()
   }, [loadIncidencias])
+
+  function handleEliminar(id: string) {
+    Alert.alert('Anular incidencia', '¿Seguro que quieres anular esta incidencia? Esta acción no se puede deshacer.', [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Anular', style: 'destructive', onPress: async () => {
+          try {
+            await FirestoreService.eliminarIncidencia(id)
+            setIncidencias(prev => prev.filter(i => i.id !== id))
+          } catch {
+            Alert.alert('Error', 'No se pudo anular la incidencia.')
+          }
+        },
+      },
+    ])
+  }
 
   async function handleTomarFoto() {
     const result = await ImagePicker.requestMediaLibraryPermissionsAsync()
@@ -238,6 +254,9 @@ export default function IncidenciasScreen() {
                       <Text style={styles.incDesc} numberOfLines={2}>{inc.descripcion}</Text>
                       <Text style={styles.incTs}>{formatTs(inc.timestamp)}</Text>
                     </View>
+                    <TouchableOpacity onPress={() => handleEliminar(inc.id)} hitSlop={10} style={styles.incDelete}>
+                      <Text style={styles.incDeleteText}>Anular</Text>
+                    </TouchableOpacity>
                   </View>
                 )
               })}
@@ -302,4 +321,6 @@ const styles = StyleSheet.create({
   incCat: { fontSize: 13, fontWeight: '700', marginBottom: 4 },
   incDesc: { fontSize: 13, color: Colors.textPrimary, marginBottom: 4 },
   incTs: { fontSize: 11, color: Colors.textMuted },
+  incDelete: { alignSelf: 'center', paddingHorizontal: 8, paddingVertical: 6 },
+  incDeleteText: { color: '#DC2626', fontSize: 13, fontWeight: '700' },
 })

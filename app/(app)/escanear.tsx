@@ -1,10 +1,15 @@
-import React, { useState } from 'react'
+import React, { useState, useRef } from 'react'
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
   ActivityIndicator,
+  TextInput,
+  ScrollView,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native'
 import { CameraView, useCameraPermissions } from 'expo-camera'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -13,6 +18,14 @@ import { Colors } from '../../src/constants/colors'
 import { Button } from '../../src/components/ui/Button'
 import { FirestoreService } from '../../src/services/firestore.service'
 import { useAuthStore } from '../../src/store/auth.store'
+import {
+  parsearQrSunat,
+  calcularPuntos,
+  idBoleta,
+  nombreTipo,
+  validarBoletaManual,
+  type BoletaSunat,
+} from '../../src/services/boleta.service'
 
 function IcoCamera({ color = Colors.navy, size = 48 }: { color?: string; size?: number }) {
   return (
@@ -40,108 +53,97 @@ function IcoCheckCircle({ color = '#16A34A', size = 36 }: { color?: string; size
   );
 }
 
-type EscanearState = 'camera' | 'processing' | 'result' | 'saving' | 'confirmed' | 'error'
+type EscanearState = 'camera' | 'manual' | 'result' | 'saving' | 'confirmed' | 'error'
 
-interface BoletaData {
-  grifo: string
-  fecha: string
-  litros: string
-  monto: string
-  combustible: string
-  puntos: number
-}
-
-const MOCK_BOLETA: BoletaData = {
-  grifo: 'Repsol Javier Prado Este',
-  fecha: new Date().toLocaleDateString('es-PE'),
-  litros: '22L',
-  monto: 'S/349.80',
-  combustible: '95 oct',
-  puntos: 120,
-}
+const COMBUSTIBLES = ['90 oct', '95 oct', '97 oct', 'Diésel', 'GLP']
 
 export default function EscanearScreen() {
   const [permission, requestPermission] = useCameraPermissions()
   const [state, setState] = useState<EscanearState>('camera')
-  const [boletaData, setBoletaData] = useState<BoletaData | null>(null)
+  const [boleta, setBoleta] = useState<BoletaSunat | null>(null)
+  const [combustible, setCombustible] = useState('95 oct')
+  const [litros, setLitros] = useState('')
   const [errorMsg, setErrorMsg] = useState<string>('')
   const [puntosAcreditados, setPuntosAcreditados] = useState<number>(0)
+  const [manual, setManual] = useState({ ruc: '', serie: '', numero: '', total: '' })
+  const [manualError, setManualError] = useState('')
+  const leyendo = useRef(false)   // evita procesar el mismo QR varias veces seguidas
 
   const user = useAuthStore(s => s.user)
-  const updateUser = useAuthStore(s => s.updateUser)
 
   if (!permission) {
     return <View style={styles.loadingContainer} />
   }
 
-  if (!permission.granted) {
-    return (
-      <SafeAreaView style={styles.permissionContainer}>
-        <View style={styles.permissionContent}>
-          <View style={styles.permissionIconBox}>
-            <IcoCamera color={Colors.navy} size={48} />
-          </View>
-          <Text style={styles.permissionTitle}>Necesitamos la cámara</Text>
-          <Text style={styles.permissionDesc}>
-            Para escanear tus boletas y acreditar los puntos automáticamente.
-          </Text>
-          <Button
-            label="Conceder permiso"
-            onPress={requestPermission}
-            fullWidth
-            style={styles.permissionBtn}
-          />
-        </View>
-      </SafeAreaView>
-    )
+  function handleQr({ data }: { data: string }) {
+    if (leyendo.current) return
+    leyendo.current = true
+    const datos = parsearQrSunat(data)
+    if (!datos) {
+      Alert.alert(
+        'QR no válido',
+        'Este código no es de un comprobante electrónico SUNAT. Escanea el QR impreso en tu boleta o ingresa los datos a mano.',
+        [{ text: 'OK', onPress: () => { leyendo.current = false } }],
+      )
+      return
+    }
+    setBoleta(datos)
+    setState('result')
   }
 
-  function handleCapture() {
-    setState('processing')
-    setTimeout(() => {
-      setBoletaData(MOCK_BOLETA)
-      setState('result')
-    }, 2000)
+  function handleManualContinue() {
+    const error = validarBoletaManual(manual)
+    if (error) { setManualError(error); return }
+    setManualError('')
+    setBoleta({
+      ruc: manual.ruc.trim(),
+      tipo: manual.serie.trim().toUpperCase().startsWith('F') ? '01' : '03',
+      serie: manual.serie.trim().toUpperCase(),
+      numero: manual.numero.trim(),
+      igv: 0,
+      total: parseFloat(manual.total.replace(',', '.')),
+      fecha: new Date().toLocaleDateString('es-PE'),
+    })
+    setState('result')
   }
 
   function handleReset() {
-    setBoletaData(null)
+    setBoleta(null)
     setErrorMsg('')
+    setLitros('')
+    leyendo.current = false
     setState('camera')
   }
 
   async function handleConfirm() {
-    if (!boletaData || !user?.id) {
+    if (!boleta || !user?.id) {
       setErrorMsg('No se pudo identificar tu cuenta. Vuelve a iniciar sesión.')
       setState('error')
       return
     }
-
+    const puntos = calcularPuntos(boleta.total)
     setState('saving')
-
     try {
-      // CRUD REAL: guarda en users/{uid}/cargas e incrementa users/{uid}.puntos
-      await FirestoreService.addCarga(user.id, {
-        grifoNombre: boletaData.grifo,
-        fecha: boletaData.fecha,
-        litros: boletaData.litros,
-        monto: boletaData.monto,
-        combustible: boletaData.combustible,
-        puntos: boletaData.puntos,
+      await FirestoreService.registrarCargaConBoleta(user.id, idBoleta(boleta), {
+        grifoNombre: `Grifo Repsol · RUC ${boleta.ruc}`,
+        fecha: boleta.fecha,
+        litros: litros.trim() || '—',
+        monto: `S/${boleta.total.toFixed(2)}`,
+        combustible,
+        puntos,
       })
-
-      // Actualiza nivel si corresponde (Bronce->Plata->Oro->Platino->Diamante)
-      const nuevosPuntos = (user.puntos ?? 0) + boletaData.puntos
-      await FirestoreService.actualizarNivel(user.id, nuevosPuntos)
-
-      // Refleja puntos en el store local sin re-fetch
-      await updateUser({ puntos: nuevosPuntos })
-
-      setPuntosAcreditados(boletaData.puntos)
+      // Refresca puntos y nivel desde Firestore (sin sobrescribir el total del servidor)
+      const perfil = await FirestoreService.getUserProfile(user.id)
+      useAuthStore.setState({ user: { ...user, puntos: perfil?.puntos ?? user.puntos, nivel: perfil?.nivel ?? user.nivel } })
+      setPuntosAcreditados(puntos)
       setState('confirmed')
-    } catch (err) {
-      console.error('[Escanear] Error guardando carga:', err)
-      setErrorMsg('No se pudieron acreditar los puntos. Revisa tu conexión e intenta de nuevo.')
+    } catch (err: any) {
+      if (err?.message === 'BOLETA_YA_REGISTRADA') {
+        setErrorMsg(`La ${nombreTipo(boleta.tipo).toLowerCase()} ${boleta.serie}-${boleta.numero} ya fue registrada. Cada comprobante solo suma puntos una vez.`)
+      } else {
+        console.error('[Escanear] Error guardando carga:', err)
+        setErrorMsg('No se pudieron acreditar los puntos. Revisa tu conexión e intenta de nuevo.')
+      }
       setState('error')
     }
   }
@@ -152,12 +154,12 @@ export default function EscanearScreen() {
       <View style={styles.processingContainer}>
         <ActivityIndicator size="large" color={Colors.orange} />
         <Text style={styles.processingTitle}>Acreditando puntos...</Text>
-        <Text style={styles.processingSubtitle}>Guardando en tu cuenta</Text>
+        <Text style={styles.processingSubtitle}>Validando el comprobante y guardando en tu cuenta</Text>
       </View>
     )
   }
 
-  // Estado: confirmacion exitosa
+  // Estado: confirmación exitosa
   if (state === 'confirmed') {
     return (
       <SafeAreaView style={styles.resultContainer} edges={['top', 'bottom']}>
@@ -165,21 +167,15 @@ export default function EscanearScreen() {
           <View style={[styles.successBadge, { width: 90, height: 90, borderRadius: 45, marginBottom: 24 }]}>
             <IcoCheckCircle color="#059669" size={48} />
           </View>
-          <Text style={[styles.resultTitle, { fontSize: 26 }]}>Puntos acreditados!</Text>
+          <Text style={[styles.resultTitle, { fontSize: 26 }]}>¡Puntos acreditados!</Text>
           <Text style={[styles.resultSubtitle, { marginTop: 8, fontSize: 15, textAlign: 'center' }]}>
-            +{puntosAcreditados} puntos han sido anadidos a tu cuenta.
+            +{puntosAcreditados} puntos se añadieron a tu cuenta.
           </Text>
-          <View style={{ marginTop: 12 }}>
-            <Text style={{ fontSize: 13, color: Colors.textSecondary, textAlign: 'center' }}>
-              Total acumulado: {(user?.puntos ?? 0)} pts
-            </Text>
-          </View>
+          <Text style={{ marginTop: 12, fontSize: 13, color: Colors.textSecondary, textAlign: 'center' }}>
+            Total acumulado: {user?.puntos ?? 0} pts · Nivel {user?.nivel ?? 'Bronce'}
+          </Text>
           <View style={{ marginTop: 48, width: '100%' }}>
-            <Button
-              label="Escanear otra boleta"
-              onPress={handleReset}
-              fullWidth
-            />
+            <Button label="Escanear otra boleta" onPress={handleReset} fullWidth />
           </View>
         </View>
       </SafeAreaView>
@@ -191,69 +187,106 @@ export default function EscanearScreen() {
     return (
       <SafeAreaView style={styles.resultContainer} edges={['top', 'bottom']}>
         <View style={[styles.resultContent, { justifyContent: 'center', alignItems: 'center' }]}>
-          <View style={[styles.successBadge, { width: 90, height: 90, borderRadius: 45, marginBottom: 24, backgroundColor: '#FEE2E2' }]}>
-            <Svg width={48} height={48} viewBox="0 0 24 24" fill="none">
-              <Circle cx="12" cy="12" r="10" stroke="#DC2626" strokeWidth={1.8} />
-              <Path d="M15 9l-6 6M9 9l6 6" stroke="#DC2626" strokeWidth={1.8} strokeLinecap="round" />
-            </Svg>
-          </View>
-          <Text style={[styles.resultTitle, { fontSize: 22, color: '#DC2626' }]}>Error al acreditar</Text>
-          <Text style={[styles.resultSubtitle, { marginTop: 8, fontSize: 14, textAlign: 'center' }]}>
-            {errorMsg}
-          </Text>
+          <Text style={[styles.resultTitle, { fontSize: 22, color: '#DC2626', textAlign: 'center' }]}>No se acreditaron los puntos</Text>
+          <Text style={[styles.resultSubtitle, { marginTop: 8, fontSize: 14, textAlign: 'center' }]}>{errorMsg}</Text>
           <View style={{ marginTop: 48, width: '100%' }}>
-            <Button
-              label="Intentar de nuevo"
-              onPress={() => setState('result')}
-              fullWidth
-              style={{ marginBottom: 12 }}
-            />
-            <Button
-              label="Volver a escanear"
-              onPress={handleReset}
-              variant="outline"
-              fullWidth
-            />
+            <Button label="Escanear otra boleta" onPress={handleReset} fullWidth />
           </View>
         </View>
       </SafeAreaView>
     )
   }
 
-  // Estado: camara
+  // Estado: ingreso manual
+  if (state === 'manual') {
+    const campo = (key: keyof typeof manual, label: string, placeholder: string, props: object = {}) => (
+      <View style={{ marginBottom: 14 }}>
+        <Text style={styles.inputLabel}>{label}</Text>
+        <TextInput
+          style={styles.input}
+          value={manual[key]}
+          onChangeText={v => { setManual(m => ({ ...m, [key]: v })); setManualError('') }}
+          placeholder={placeholder}
+          placeholderTextColor={Colors.textMuted}
+          {...props}
+        />
+      </View>
+    )
+    return (
+      <SafeAreaView style={styles.resultContainer} edges={['top', 'bottom']}>
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <ScrollView contentContainerStyle={styles.resultContent} keyboardShouldPersistTaps="handled">
+            <Text style={styles.resultTitle}>Ingresar boleta</Text>
+            <Text style={[styles.resultSubtitle, { marginBottom: 20 }]}>Copia los datos impresos en tu comprobante</Text>
+            {campo('ruc', 'RUC del grifo', '20503840121', { keyboardType: 'number-pad', maxLength: 11 })}
+            <View style={{ flexDirection: 'row', gap: 12 }}>
+              <View style={{ flex: 1 }}>{campo('serie', 'Serie', 'B001', { autoCapitalize: 'characters', maxLength: 4 })}</View>
+              <View style={{ flex: 1.4 }}>{campo('numero', 'Número', '00012345', { keyboardType: 'number-pad', maxLength: 8 })}</View>
+            </View>
+            {campo('total', 'Monto total (S/)', '60.00', { keyboardType: 'decimal-pad' })}
+            {manualError ? <Text style={styles.errorText}>{manualError}</Text> : null}
+            <View style={styles.resultActions}>
+              <Button label="Continuar" onPress={handleManualContinue} fullWidth />
+              <Button label="Volver a la cámara" onPress={handleReset} variant="outline" fullWidth />
+            </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    )
+  }
+
+  // Estado: cámara leyendo QR
   if (state === 'camera') {
+    if (!permission.granted) {
+      return (
+        <SafeAreaView style={styles.permissionContainer}>
+          <View style={styles.permissionContent}>
+            <View style={styles.permissionIconBox}>
+              <IcoCamera color={Colors.navy} size={48} />
+            </View>
+            <Text style={styles.permissionTitle}>Necesitamos la cámara</Text>
+            <Text style={styles.permissionDesc}>
+              Para leer el código QR de tus boletas y acreditar los puntos automáticamente.
+            </Text>
+            <Button label="Conceder permiso" onPress={requestPermission} fullWidth style={styles.permissionBtn} />
+            <TouchableOpacity onPress={() => setState('manual')} style={{ marginTop: 16 }}>
+              <Text style={styles.manualLinkDark}>Ingresar los datos a mano</Text>
+            </TouchableOpacity>
+          </View>
+        </SafeAreaView>
+      )
+    }
     return (
       <View style={styles.cameraContainer}>
         <CameraView
           style={{ flex: 1 }}
           facing="back"
+          barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+          onBarcodeScanned={handleQr}
         />
-        <SafeAreaView
-          style={[StyleSheet.absoluteFillObject, styles.cameraOverlay]}
-          edges={['top', 'bottom']}
-        >
+        <SafeAreaView style={[StyleSheet.absoluteFill, styles.cameraOverlay]} edges={['top', 'bottom']}>
           <View style={styles.cameraHeader}>
             <Text style={styles.cameraTitle}>Escanear boleta</Text>
-            <Text style={styles.cameraSubtitle}>Encuadra la boleta dentro del marco</Text>
+            <Text style={styles.cameraSubtitle}>Apunta al código QR de tu boleta o factura electrónica</Text>
           </View>
 
           <View style={styles.guideContainer}>
-            <View style={styles.guideFrame}>
+            <View style={styles.qrFrame}>
               <View style={[styles.corner, styles.cornerTL]} />
               <View style={[styles.corner, styles.cornerTR]} />
               <View style={[styles.corner, styles.cornerBL]} />
               <View style={[styles.corner, styles.cornerBR]} />
-              <Text style={styles.guideText}>Encuadra tu boleta aqui</Text>
+              <Text style={styles.guideText}>Código QR aquí</Text>
             </View>
           </View>
 
           <View style={styles.captureArea}>
             <View style={styles.captureTipRow}>
               <IcoLightbulb />
-              <Text style={styles.captureTip}>Asegurate de que el texto sea legible</Text>
+              <Text style={styles.captureTip}>La lectura es automática al enfocar el QR</Text>
             </View>
-            <TouchableOpacity style={styles.captureBtn} onPress={handleCapture} activeOpacity={0.85}>
-              <View style={styles.captureBtnInner} />
+            <TouchableOpacity onPress={() => setState('manual')} activeOpacity={0.8}>
+              <Text style={styles.manualLink}>¿Sin QR? Ingresar los datos a mano</Text>
             </TouchableOpacity>
           </View>
         </SafeAreaView>
@@ -261,75 +294,65 @@ export default function EscanearScreen() {
     )
   }
 
-  if (state === 'processing') {
-    return (
-      <View style={styles.processingContainer}>
-        <ActivityIndicator size="large" color={Colors.orange} />
-        <Text style={styles.processingTitle}>Procesando boleta...</Text>
-        <Text style={styles.processingSubtitle}>Reconociendo texto con OCR</Text>
-        <View style={styles.processingDots}>
-          <View style={[styles.dot, styles.dotActive]} />
-          <View style={[styles.dot, styles.dotActive]} />
-          <View style={styles.dot} />
-        </View>
-      </View>
-    )
-  }
-
-  // Estado: resultado / confirmacion
+  // Estado: resultado / confirmación
+  const puntos = boleta ? calcularPuntos(boleta.total) : 0
   return (
     <SafeAreaView style={styles.resultContainer} edges={['top', 'bottom']}>
-      <View style={styles.resultContent}>
+      <ScrollView contentContainerStyle={styles.resultContent} keyboardShouldPersistTaps="handled">
         <View style={styles.resultHeader}>
           <View style={styles.successBadge}>
             <IcoCheckCircle />
           </View>
-          <Text style={styles.resultTitle}>Boleta reconocida</Text>
-          <Text style={styles.resultSubtitle}>Confirma que los datos son correctos</Text>
+          <Text style={styles.resultTitle}>{boleta ? nombreTipo(boleta.tipo) : 'Comprobante'} leída</Text>
+          <Text style={styles.resultSubtitle}>Confirma los datos y elige el combustible</Text>
         </View>
 
         <View style={styles.boletaCard}>
           <View style={styles.boletaHeader}>
-            <Text style={styles.boletaGrifo}>{boletaData?.grifo}</Text>
-            <Text style={styles.boletaFecha}>{boletaData?.fecha}</Text>
+            <Text style={styles.boletaGrifo}>{boleta?.serie}-{boleta?.numero}</Text>
+            <Text style={styles.boletaFecha}>{boleta?.fecha}</Text>
           </View>
-
           <View style={styles.boletaDivider} />
-
           <View style={styles.boletaRow}>
-            <Text style={styles.boletaLabel}>Combustible</Text>
-            <Text style={styles.boletaValue}>{boletaData?.combustible}</Text>
-          </View>
-          <View style={styles.boletaRow}>
-            <Text style={styles.boletaLabel}>Litros</Text>
-            <Text style={styles.boletaValue}>{boletaData?.litros}</Text>
+            <Text style={styles.boletaLabel}>RUC del grifo</Text>
+            <Text style={styles.boletaValue}>{boleta?.ruc}</Text>
           </View>
           <View style={styles.boletaRow}>
             <Text style={styles.boletaLabel}>Monto total</Text>
-            <Text style={styles.boletaValueBig}>{boletaData?.monto}</Text>
+            <Text style={styles.boletaValueBig}>S/ {boleta?.total.toFixed(2)}</Text>
           </View>
+
+          <Text style={[styles.boletaLabel, { marginTop: 4, marginBottom: 8 }]}>Combustible</Text>
+          <View style={styles.chips}>
+            {COMBUSTIBLES.map(c => (
+              <TouchableOpacity key={c} onPress={() => setCombustible(c)} style={[styles.chip, combustible === c && styles.chipActivo]}>
+                <Text style={[styles.chipText, combustible === c && styles.chipTextActivo]}>{c}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          <Text style={[styles.boletaLabel, { marginTop: 12, marginBottom: 6 }]}>Galones (opcional)</Text>
+          <TextInput
+            style={styles.input}
+            value={litros}
+            onChangeText={setLitros}
+            keyboardType="decimal-pad"
+            placeholder="Ej. 8.5"
+            placeholderTextColor={Colors.textMuted}
+          />
 
           <View style={styles.puntosCard}>
             <Text style={styles.puntosLabel}>Puntos a acreditar</Text>
-            <Text style={styles.puntosValue}>+{boletaData?.puntos} pts</Text>
+            <Text style={styles.puntosValue}>+{puntos} pts</Text>
           </View>
+          <Text style={styles.reglaText}>1 punto por cada S/ 1 del total</Text>
         </View>
 
         <View style={styles.resultActions}>
-          <Button
-            label="Confirmar y canjear puntos"
-            onPress={handleConfirm}
-            fullWidth
-            style={styles.confirmBtn}
-          />
-          <Button
-            label="Volver a escanear"
-            onPress={handleReset}
-            variant="outline"
-            fullWidth
-          />
+          <Button label="Confirmar y acreditar puntos" onPress={handleConfirm} fullWidth style={styles.confirmBtn} />
+          <Button label="Volver a escanear" onPress={handleReset} variant="outline" fullWidth />
         </View>
-      </View>
+      </ScrollView>
     </SafeAreaView>
   )
 }
@@ -389,4 +412,16 @@ const styles = StyleSheet.create({
   puntosValue: { fontSize: 22, fontWeight: '800', color: Colors.orange },
   resultActions: { gap: 12 },
   confirmBtn: { marginBottom: 0 },
+  qrFrame: { width: 240, height: 240, alignItems: 'center', justifyContent: 'center' },
+  manualLink: { color: Colors.white, fontSize: 14, fontWeight: '700', textDecorationLine: 'underline' },
+  manualLinkDark: { color: Colors.navy, fontSize: 14, fontWeight: '700', textDecorationLine: 'underline', textAlign: 'center' },
+  inputLabel: { fontSize: 13, fontWeight: '600', color: Colors.textSecondary, marginBottom: 6 },
+  input: { backgroundColor: Colors.white, borderWidth: 1.5, borderColor: Colors.border, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, color: Colors.textPrimary },
+  errorText: { color: '#DC2626', fontSize: 13, marginBottom: 12 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20, borderWidth: 1.5, borderColor: Colors.border, backgroundColor: Colors.white },
+  chipActivo: { backgroundColor: Colors.orange, borderColor: Colors.orange },
+  chipText: { fontSize: 13, fontWeight: '600', color: Colors.textSecondary },
+  chipTextActivo: { color: Colors.white },
+  reglaText: { fontSize: 11, color: Colors.textMuted, textAlign: 'center', marginTop: 8 },
 })

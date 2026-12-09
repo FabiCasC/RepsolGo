@@ -5,7 +5,6 @@ import {
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { confirmPasswordReset } from '@firebase/auth';
-import { auth } from '@/src/lib/firebase';
 import { Colors } from '@/src/constants/colors';
 
 export default function ResetPasswordScreen() {

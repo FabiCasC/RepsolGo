@@ -10,15 +10,14 @@ import {
   Linking,
   ScrollView,
 } from 'react-native'
-import { CameraView, useCameraPermissions } from 'expo-camera'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import Svg, { Path, Circle, Rect } from 'react-native-svg'
 import { Colors } from '../../src/constants/colors'
 import { Button } from '../../src/components/ui/Button'
-import { FirestoreService } from '../../src/services/firestore.service'
+import { FirestoreService, normalizarPlaca } from '../../src/services/firestore.service'
 import { useAuthStore } from '../../src/store/auth.store'
 
-type ScanState = 'camera' | 'processing' | 'manual' | 'found' | 'notfound' | 'confirm'
+type ScanState = 'processing' | 'manual' | 'found' | 'notfound' | 'confirm'
 
 interface ClienteEncontrado {
   uid: string
@@ -27,47 +26,24 @@ interface ClienteEncontrado {
 }
 
 export default function EscanearPlacaScreen() {
-  const [permission, requestPermission] = useCameraPermissions()
-  const [state, setState] = useState<ScanState>('camera')
+  const [state, setState] = useState<ScanState>('manual')
   const [placaManual, setPlacaManual] = useState('')
   const [cliente, setCliente] = useState<ClienteEncontrado | null>(null)
   const [puntos, setPuntos] = useState('120')
   const [confirming, setConfirming] = useState(false)
   const user = useAuthStore(s => s.user)
 
-  if (!permission) {
-    return <View style={styles.loading} />
-  }
-
-  if (!permission.granted) {
-    return (
-      <SafeAreaView style={styles.permContainer}>
-        <View style={styles.permContent}>
-          <Svg width={40} height={40} viewBox="0 0 24 24" fill="none" style={styles.permIcon}><Path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z" stroke={Colors.orange} strokeWidth={1.8} strokeLinejoin="round"/><Circle cx="12" cy="13" r="4" stroke={Colors.orange} strokeWidth={1.8}/></Svg>
-          <Text style={styles.permTitle}>Cámara necesaria</Text>
-          <Text style={styles.permDesc}>Para escanear las placas de los vehículos.</Text>
-          {permission.canAskAgain ? (
-            <Button label="Conceder permiso" onPress={requestPermission} fullWidth style={styles.permBtn} />
-          ) : (
-            <>
-              <Text style={styles.deniedText}>Permiso denegado. Habilítalo en Configuración.</Text>
-              <Button label="Abrir Configuración" onPress={() => Linking.openSettings()} fullWidth style={styles.permBtn} />
-            </>
-          )}
-          <TouchableOpacity onPress={() => setState('manual')} style={styles.manualLink}>
-            <Text style={styles.manualLinkText}>Ingresar placa manualmente</Text>
-          </TouchableOpacity>
-        </View>
-      </SafeAreaView>
-    )
-  }
-
-  async function buscarCliente(placa: string) {
+  async function buscarCliente(placaIngresada: string) {
+    const placa = normalizarPlaca(placaIngresada)
+    if (!placa) {
+      Alert.alert('Placa no válida', 'Ingresa una placa de 6 caracteres, por ejemplo ABC-123.')
+      return
+    }
     setState('processing')
     try {
-      const result = await FirestoreService.getClienteByPlaca(placa.toUpperCase())
+      const result = await FirestoreService.getClienteByPlaca(placa)
       if (result) {
-        setCliente({ uid: result.uid, nombre: result.nombre, placa: placa.toUpperCase() })
+        setCliente({ uid: result.uid, nombre: result.nombre, placa })
         setState('found')
       } else {
         setCliente(null)
@@ -75,14 +51,8 @@ export default function EscanearPlacaScreen() {
       }
     } catch {
       Alert.alert('Error', 'No se pudo buscar la placa.')
-      setState('camera')
+      setState('manual')
     }
-  }
-
-  function handleCapture() {
-    // Simulate OCR scan — in real use, barcode scanning or OCR backend
-    const MOCK_PLACA = 'ABC-123'
-    buscarCliente(MOCK_PLACA)
   }
 
   async function handleAcreditar() {
@@ -105,45 +75,13 @@ export default function EscanearPlacaScreen() {
       Alert.alert(
         '¡Puntos acreditados!',
         `+${pts} puntos acreditados a ${cliente.nombre}`,
-        [{ text: 'OK', onPress: () => { setCliente(null); setPuntos('120'); setState('camera') } }]
+        [{ text: 'OK', onPress: () => { setCliente(null); setPuntos('120'); setState('manual') } }]
       )
     } catch (err) {
       Alert.alert('Error', 'No se pudieron acreditar los puntos.')
     } finally {
       setConfirming(false)
     }
-  }
-
-  if (state === 'camera') {
-    return (
-      <View style={styles.cameraContainer}>
-        <CameraView style={styles.camera} facing="back">
-          <SafeAreaView style={styles.cameraOverlay} edges={['top', 'bottom']}>
-            <View style={styles.cameraHeader}>
-              <Text style={styles.cameraTitle}>Escanear Placa</Text>
-              <Text style={styles.cameraSubtitle}>Encuadra la placa del vehículo</Text>
-            </View>
-            <View style={styles.guideArea}>
-              <View style={styles.guideFrame}>
-                <View style={[styles.corner, styles.cTL]} />
-                <View style={[styles.corner, styles.cTR]} />
-                <View style={[styles.corner, styles.cBL]} />
-                <View style={[styles.corner, styles.cBR]} />
-                <Text style={styles.guideLabel}>Placa del vehículo</Text>
-              </View>
-            </View>
-            <View style={styles.captureArea}>
-              <TouchableOpacity style={styles.captureBtn} onPress={handleCapture} activeOpacity={0.85}>
-                <View style={styles.captureBtnInner} />
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => setState('manual')} style={styles.manualBtn}>
-                <Text style={styles.manualBtnText}>Ingresar manualmente</Text>
-              </TouchableOpacity>
-            </View>
-          </SafeAreaView>
-        </CameraView>
-      </View>
-    )
   }
 
   if (state === 'processing') {
@@ -159,10 +97,7 @@ export default function EscanearPlacaScreen() {
     return (
       <SafeAreaView style={styles.safeArea} edges={['top']}>
         <View style={styles.header}>
-          <TouchableOpacity onPress={() => setState('camera')} style={styles.backBtn}>
-            <Text style={styles.backArrow}>←</Text>
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Ingresar placa</Text>
+          <Text style={styles.headerTitle}>Acreditar puntos por placa</Text>
         </View>
         <View style={styles.manualContainer}>
           <Text style={styles.manualLabel}>Número de placa</Text>
@@ -190,7 +125,7 @@ export default function EscanearPlacaScreen() {
     return (
       <SafeAreaView style={styles.safeArea} edges={['top']}>
         <View style={styles.header}>
-          <TouchableOpacity onPress={() => setState('camera')} style={styles.backBtn}>
+          <TouchableOpacity onPress={() => setState('manual')} style={styles.backBtn}>
             <Text style={styles.backArrow}>←</Text>
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Resultado</Text>
@@ -199,7 +134,7 @@ export default function EscanearPlacaScreen() {
           <Svg width={48} height={48} viewBox="0 0 24 24" fill="none" style={styles.notFoundIcon}><Path d="M5 17H3a2 2 0 01-2-2V9a7 7 0 017-7h8a7 7 0 017 7v6a2 2 0 01-2 2h-2M7 17h10M7.5 20.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM16.5 20.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z" stroke="#EF4444" strokeWidth={1.8} strokeLinecap="round"/><Path d="M18 3L6 15" stroke="#EF4444" strokeWidth={2} strokeLinecap="round"/></Svg>
           <Text style={styles.notFoundTitle}>Placa no registrada</Text>
           <Text style={styles.notFoundDesc}>Esta placa no está registrada en RepsolGo.</Text>
-          <Button label="Intentar de nuevo" onPress={() => setState('camera')} fullWidth style={styles.retryBtn} />
+          <Button label="Intentar de nuevo" onPress={() => setState('manual')} fullWidth style={styles.retryBtn} />
         </View>
       </SafeAreaView>
     )
@@ -209,7 +144,7 @@ export default function EscanearPlacaScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => { setCliente(null); setState('camera') }} style={styles.backBtn}>
+        <TouchableOpacity onPress={() => { setCliente(null); setState('manual') }} style={styles.backBtn}>
           <Text style={styles.backArrow}>←</Text>
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Cliente encontrado</Text>
@@ -249,7 +184,7 @@ export default function EscanearPlacaScreen() {
           />
           <Button
             label="Cancelar"
-            onPress={() => { setCliente(null); setState('camera') }}
+            onPress={() => { setCliente(null); setState('manual') }}
             variant="outline"
             fullWidth
           />

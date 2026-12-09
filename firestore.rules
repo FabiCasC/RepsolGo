@@ -1,0 +1,93 @@
+rules_version = '2';
+
+// Reglas de seguridad de Cloud Firestore para RepsolGo
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Funciones auxiliares ----------
+    function autenticado() {
+      return request.auth != null;
+    }
+    function esDueno(uid) {
+      return autenticado() && request.auth.uid == uid;
+    }
+    function esOperario() {
+      return autenticado()
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.rol == 'operario';
+    }
+
+    // ---------- Usuarios ----------
+    match /users/{uid} {
+      // El cliente ve su perfil; el operario lo necesita para acreditar puntos
+      allow read: if esDueno(uid) || esOperario();
+      // Al registrarse, cada usuario crea solo su propio documento, con 0 puntos y nivel Bronce
+      allow create: if esDueno(uid)
+        && request.resource.data.puntos == 0
+        && request.resource.data.rol in ['cliente', 'operario'];
+      // Nadie puede cambiar su propio rol desde la app
+      allow update: if (esDueno(uid) && request.resource.data.rol == resource.data.rol)
+        || (esOperario() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['puntos', 'nivel']));
+      allow delete: if false;
+
+      // Cargas: el cliente registra las suyas y el operario las acredita por placa
+      match /cargas/{cargaId} {
+        allow read: if esDueno(uid);
+        allow create: if esDueno(uid) || esOperario();
+        allow update, delete: if false;
+      }
+      // Canjes, retos, favoritos e idas: solo el dueño
+      match /{subcoleccion}/{docId} {
+        allow read, write: if esDueno(uid) && subcoleccion in ['canjes', 'retos', 'favoritos', 'idas'];
+      }
+    }
+
+    // ---------- Comprobantes ya usados (evita canjear la misma boleta dos veces) ----------
+    match /boletas/{boletaId} {
+      allow read: if autenticado();
+      allow create: if autenticado() && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // ---------- Catálogos ----------
+    match /canjes/{canjeId} {
+      allow read: if autenticado();
+      allow create: if autenticado();   // carga inicial del catálogo desde la app
+      allow update, delete: if false;
+    }
+    match /grifos/{grifoId} {
+      allow read: if autenticado();
+      allow create, update: if autenticado();   // promedios del ranking
+      allow delete: if false;
+      match /votos/{votoId} {
+        allow read: if autenticado();
+        allow create: if autenticado() && request.resource.data.uid == request.auth.uid;
+        allow update, delete: if false;
+      }
+    }
+
+    // ---------- Placas y grupos ----------
+    match /placas/{placa} {
+      allow read: if autenticado();
+      allow create: if autenticado() && request.resource.data.uid == request.auth.uid;
+      allow update: if autenticado() && resource.data.uid == request.auth.uid;
+      allow delete: if autenticado() && resource.data.uid == request.auth.uid;
+    }
+    match /grupos/{grupoId} {
+      allow read: if autenticado();
+      allow create: if autenticado() && request.resource.data.titularUid == request.auth.uid;
+      allow update, delete: if autenticado() && resource.data.titularUid == request.auth.uid;
+    }
+
+    // ---------- Operación del grifo ----------
+    match /incidencias/{incidenciaId} {
+      allow read, delete: if esOperario() && resource.data.operarioId == request.auth.uid;
+      allow create: if esOperario() && request.resource.data.operarioId == request.auth.uid;
+      allow update: if false;
+    }
+    match /turnos/{turnoId} {
+      allow read: if esOperario() && resource.data.operarioId == request.auth.uid;
+      allow create: if esOperario() && request.resource.data.operarioId == request.auth.uid;
+      allow update, delete: if false;
+    }
+  }
+}

@@ -61,7 +61,7 @@ export default function HuellaCarbonoScreen() {
         FirestoreService.getBalance(user.id),
       ]);
       setHistorial(agruparPorMes(cargas));
-      setPuntos(balance.puntos);
+      setPuntos(balance.total);
     } catch (e) {
       console.error('Error cargando huella:', e);
     } finally {

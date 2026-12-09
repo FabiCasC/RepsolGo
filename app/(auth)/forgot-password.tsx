@@ -6,7 +6,8 @@ import {
 import { router } from 'expo-router';
 import Svg, { Path, Circle, Polyline } from 'react-native-svg'
 import { Colors } from '@/src/constants/colors';
-import { sendRecoveryEmail } from '@/src/services/email.service';
+import { sendPasswordResetEmail } from '@firebase/auth';
+import { getFirebaseAuth } from '@/src/lib/firebase';
 
 /** Enmascara el correo: fabiana.castroc22@gmail.com → f***@gmail.com */
 function maskEmail(email: string) {
@@ -14,8 +15,6 @@ function maskEmail(email: string) {
   return `${user[0]}***@${domain}`;
 }
 
-// EMAIL_NOT_CONFIGURED → modo demo: muestra el código en pantalla
-// EmailJS configurado → el código llega al correo real, no se muestra aquí
 
 export default function ForgotPasswordScreen() {
   const [email, setEmail] = useState('');
@@ -24,7 +23,6 @@ export default function ForgotPasswordScreen() {
   const [cooldown, setCooldown] = useState(0);
   const [sent, setSent] = useState(false);
   const [sentEmail, setSentEmail] = useState('');
-  const [sentCode, setSentCode] = useState('');
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   function validateEmail(v: string) {
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
@@ -37,31 +35,22 @@ export default function ForgotPasswordScreen() {
     setLoading(true);
     const dest = email.trim().toLowerCase();
     try {
-      const code = Math.floor(100000 + Math.random() * 900000).toString();
-      await sendRecoveryEmail(dest, code);
+      // Firebase envía un enlace seguro de un solo uso para crear la nueva contraseña
+      await sendPasswordResetEmail(getFirebaseAuth(), dest);
       startCooldown();
       setSentEmail(dest);
-      setSentCode(code);
       setSent(true);
     } catch (e: any) {
-      // Si EmailJS no está configurado, igual mostramos el código (modo demo)
-      if (e.message === 'EMAIL_NOT_CONFIGURED') {
-        const code = Math.floor(100000 + Math.random() * 900000).toString();
-        startCooldown();
-        setSentEmail(dest);
-        setSentCode(code);
-        setSent(true);
-      } else {
-        const detalle = e?.text ?? e?.message ?? 'No se pudo enviar el correo.';
-        Alert.alert('Error', `No se pudo enviar el código. ${detalle}`);
-      }
+      const mensajes: Record<string, string> = {
+        'auth/invalid-email': 'El correo no es válido.',
+        'auth/user-not-found': 'No encontramos una cuenta con ese correo.',
+        'auth/too-many-requests': 'Demasiados intentos. Espera unos minutos e intenta de nuevo.',
+        'auth/network-request-failed': 'Sin conexión a Internet. Revisa tu red e intenta de nuevo.',
+      };
+      Alert.alert('No se pudo enviar el correo', mensajes[e?.code] ?? 'Ocurrió un error. Intenta de nuevo.');
     } finally {
       setLoading(false);
     }
-  }
-
-  function goToReset(dest: string) {
-    router.push({ pathname: '/(auth)/reset-password', params: { email: dest } });
   }
 
   function startCooldown() {
@@ -82,7 +71,7 @@ export default function ForgotPasswordScreen() {
             <Text style={styles.backText}>← Volver</Text>
           </TouchableOpacity>
           <Text style={styles.title}>Recuperar contraseña</Text>
-          <Text style={styles.subtitle}>Te enviaremos un código al correo</Text>
+          <Text style={styles.subtitle}>Te enviaremos un enlace a tu correo</Text>
         </View>
 
         <View style={styles.card}>
@@ -97,23 +86,20 @@ export default function ForgotPasswordScreen() {
 
           {sent ? (
             <>
-              <Text style={styles.sentTitle}>¡Código enviado!</Text>
+              <Text style={styles.sentTitle}>¡Enlace enviado!</Text>
               <Text style={styles.sentDesc}>
-                Enviamos un código a{'\n'}
+                Enviamos un enlace a{'\n'}
                 <Text style={styles.sentEmail}>{maskEmail(sentEmail)}</Text>
               </Text>
-
-              {/* Código destacado */}
-              <View style={styles.codeBox}>
-                <Text style={styles.codeLabel}>Tu código de verificación</Text>
-                <Text style={styles.codeValue}>{sentCode}</Text>
-              </View>
+              <Text style={styles.desc}>
+                Ábrelo desde tu correo, crea tu nueva contraseña y luego inicia sesión con ella. Si no lo ves, revisa la carpeta de spam.
+              </Text>
 
               <TouchableOpacity
                 style={styles.btnOutline}
-                onPress={() => goToReset(sentEmail)}
+                onPress={() => router.replace('/(auth)/login')}
               >
-                <Text style={styles.btnOutlineText}>Ingresar el código →</Text>
+                <Text style={styles.btnOutlineText}>Volver a iniciar sesión</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.btn, styles.btnSecondary, cooldown > 0 && styles.btnDisabled]}
@@ -121,14 +107,14 @@ export default function ForgotPasswordScreen() {
                 disabled={cooldown > 0}
               >
                 <Text style={styles.btnSecondaryText}>
-                  {cooldown > 0 ? `Reenviar en ${cooldown}s` : 'Reenviar a otro correo'}
+                  {cooldown > 0 ? `Reenviar en ${cooldown}s` : 'Enviar a otro correo'}
                 </Text>
               </TouchableOpacity>
             </>
           ) : (
             <>
               <Text style={styles.desc}>
-                Ingresa el correo asociado a tu cuenta y te enviaremos un código de verificación.
+                Ingresa el correo asociado a tu cuenta y te enviaremos un enlace para crear una nueva contraseña.
               </Text>
 
               <Text style={styles.label}>Correo electrónico</Text>
@@ -153,7 +139,7 @@ export default function ForgotPasswordScreen() {
                   <ActivityIndicator color="#fff" />
                 ) : (
                   <Text style={styles.btnText}>
-                    {cooldown > 0 ? `Reenviar en ${cooldown}s` : 'Enviar código'}
+                    {cooldown > 0 ? `Reenviar en ${cooldown}s` : 'Enviar enlace'}
                   </Text>
                 )}
               </TouchableOpacity>

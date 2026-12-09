@@ -10,7 +10,7 @@ import {
   Alert,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import Svg, { Path, Circle } from 'react-native-svg'
+import Svg, { Path, Circle, Rect } from 'react-native-svg'
 import { Colors } from '../../../src/constants/colors'
 import { Button } from '../../../src/components/ui/Button'
 import { FirestoreService } from '../../../src/services/firestore.service'
@@ -46,6 +46,23 @@ export default function CuentaGrupalScreen() {
   const [nuevaPlaca, setNuevaPlaca] = useState('')
   const [aliasPlaca, setAliasPlaca] = useState('')
   const [addingPlaca, setAddingPlaca] = useState(false)
+
+  function handleEliminarPlaca(placa: string) {
+    if (!grupoId) return
+    Alert.alert('Quitar vehículo', `¿Quitar la placa ${placa} del grupo? El operario ya no podrá encontrarla.`, [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Quitar', style: 'destructive', onPress: async () => {
+          try {
+            await FirestoreService.eliminarPlacaGrupo(grupoId, placa)
+            setGrupo(g => g ? { ...g, placas: g.placas.filter(p => p.placa !== placa) } : g)
+          } catch {
+            Alert.alert('Error', 'No se pudo quitar la placa.')
+          }
+        },
+      },
+    ])
+  }
 
   async function loadGrupo() {
     if (!user?.id) return
@@ -276,6 +293,9 @@ export default function CuentaGrupalScreen() {
                       <Text style={styles.placaBadgeText}>{p.placa}</Text>
                     </View>
                     <Text style={styles.placaAlias}>{p.alias || p.placa}</Text>
+                    <TouchableOpacity onPress={() => handleEliminarPlaca(p.placa)} hitSlop={10} style={styles.placaDelete}>
+                      <Text style={styles.placaDeleteText}>Quitar</Text>
+                    </TouchableOpacity>
                   </View>
                 ))
               )}
@@ -349,4 +369,6 @@ const styles = StyleSheet.create({
   placaBadge: { backgroundColor: Colors.navy, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, marginRight: 14 },
   placaBadgeText: { color: Colors.white, fontWeight: '800', fontSize: 14, letterSpacing: 2 },
   placaAlias: { fontSize: 15, fontWeight: '600', color: Colors.textPrimary, flex: 1 },
+  placaDelete: { marginLeft: 'auto', paddingHorizontal: 10, paddingVertical: 6 },
+  placaDeleteText: { color: '#DC2626', fontSize: 13, fontWeight: '700' },
 })
