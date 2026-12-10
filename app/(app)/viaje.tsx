@@ -1,4 +1,6 @@
-import React, { useState, useRef } from 'react'
+import React, { useState, useRef, useEffect } from 'react'
+import type { Grifo, Combustible } from '@/src/types'
+import { CatalogoService, ofertaDeGrifo } from '@/src/services/catalogo.service'
 import {
   View, Text, StyleSheet, ScrollView,
   TouchableOpacity, TextInput, ActivityIndicator, Linking,
@@ -11,6 +13,7 @@ import { PlacesService } from '@/src/services/places.service'
 import type { GrifoRuta, PlanViaje } from '@/src/services/places.service'
 import * as Location from 'expo-location'
 import { BotonMenu } from '@/src/components/nav/BotonMenu'
+import { ubicacionRapida } from '@/src/utils/ubicacion'
 
 // --- Iconos SVG (sin emojis) ---
 
@@ -82,6 +85,24 @@ export default function ViajeScreen() {
   const [sugerencias, setSugerencias] = useState<string[]>([])
   const [cargandoSugerencias, setCargandoSugerencias] = useState(false)
   const [plan, setPlan] = useState<PlanViaje | null>(null)
+  const [cercanos, setCercanos] = useState<Grifo[]>([])
+  const [catalogo, setCatalogo] = useState<Combustible[]>([])
+  useEffect(() => { CatalogoService.combustibles().then(setCatalogo).catch(() => {}) }, [])
+  const [yo, setYo] = useState<{ latitude: number; longitude: number } | null>(null)
+
+  // Top 5 de grifos más cercanos mientras el usuario no busca un destino
+  useEffect(() => {
+    ;(async () => {
+      try {
+        const { status } = await Location.requestForegroundPermissionsAsync()
+        if (status !== 'granted') return
+        const loc = await ubicacionRapida()
+        const punto = { latitude: loc.coords.latitude, longitude: loc.coords.longitude }
+        setYo(punto)
+        setCercanos((await PlacesService.buscarGrifosCercanos(punto)).slice(0, 5))
+      } catch { /* sin ubicación */ }
+    })()
+  }, [])
   const [origenActual, setOrigenActual] = useState<{ latitude: number; longitude: number } | null>(null)
 
   // Pide autocomplete mientras el usuario escribe (debounce 300ms)
@@ -127,9 +148,7 @@ export default function ViajeScreen() {
 
       const { status } = await Location.requestForegroundPermissionsAsync()
       if (status === 'granted') {
-        const loc = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.Balanced,
-        })
+        const loc = await ubicacionRapida()
         origen = { latitude: loc.coords.latitude, longitude: loc.coords.longitude }
       }
 
@@ -305,15 +324,12 @@ export default function ViajeScreen() {
 
                 {(
                   <View style={styles.grifoBottom}>
-                    {(grifo.combustibles ?? []).length === 0 && (
-                      <View style={styles.precioChip}><Text style={styles.precioSinDato}>Combustibles por confirmar</Text></View>
-                    )}
-                    {(grifo.combustibles ?? []).slice(0, 3).map(id => (
-                      <View key={id} style={styles.precioChip}>
-                        <Text style={styles.precioLabel}>{id.replace(/^G(\d+)$/, '$1').replace('DB5', 'Diésel')}</Text>
-                        {grifo.precios?.[id]
-                          ? <Text style={styles.precioValor}>S/ {grifo.precios[id].toFixed(2)}</Text>
-                          : <Text style={styles.precioSinDato}>Sin precio</Text>
+                    {ofertaDeGrifo(grifo, catalogo).slice(0, 3).map(o => (
+                      <View key={o.id} style={styles.precioChip}>
+                        <Text style={styles.precioLabel}>{o.id.replace(/^G(\d+)$/, '$1').replace('DB5', 'Diésel')}</Text>
+                        {o.precio
+                          ? <Text style={styles.precioValor}>S/ {o.precio.toFixed(2)}</Text>
+                          : <Text style={styles.precioSinDato}>—</Text>
                         }
                       </View>
                     ))}
@@ -341,13 +357,38 @@ export default function ViajeScreen() {
 
         {/* Estado inicial */}
         {!buscado && !buscando && (
-          <View style={styles.emptyState}>
-            <IcoRuta color={Colors.textMuted} size={48} />
-            <Text style={styles.emptyTitle}>Planifica tu viaje</Text>
-            <Text style={styles.emptyText}>
-              Ingresa tu destino arriba para ver los grifos Repsol disponibles en la ruta con precios actualizados.
-            </Text>
-          </View>
+          cercanos.length > 0 ? (
+            <View>
+              <Text style={styles.resultTitle}>Los 5 grifos Repsol más cercanos a ti</Text>
+              {cercanos.map((g, i) => (
+                <TouchableOpacity
+                  key={g.id}
+                  style={styles.cercanoFila}
+                  activeOpacity={0.8}
+                  onPress={() => Linking.openURL(PlacesService.urlNavegacion(g, yo))}
+                >
+                  <View style={styles.cercanoPos}><Text style={styles.cercanoPosTxt}>{i + 1}</Text></View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.grifoNombre} numberOfLines={1}>{g.nombre}</Text>
+                    <Text style={styles.grifoDireccion} numberOfLines={1}>
+                      {g.abierto24h ? '24 horas' : (g.horario || 'Horario no registrado')}
+                      {g.estadoActual?.colaMinutos ? ` · Cola ~${g.estadoActual.colaMinutos} min` : ''}
+                    </Text>
+                  </View>
+                  <Text style={styles.cercanoDist}>{g.distancia}</Text>
+                </TouchableOpacity>
+              ))}
+              <Text style={[styles.emptyText, { marginTop: 10 }]}>Toca uno para ir, o escribe un destino arriba para ver los grifos en tu ruta.</Text>
+            </View>
+          ) : (
+            <View style={styles.emptyState}>
+              <IcoRuta color={Colors.textMuted} size={48} />
+              <Text style={styles.emptyTitle}>Planifica tu viaje</Text>
+              <Text style={styles.emptyText}>
+                Ingresa tu destino arriba para ver los grifos Repsol disponibles en la ruta.
+              </Text>
+            </View>
+          )
         )}
 
         {/* Cargando */}
@@ -363,6 +404,10 @@ export default function ViajeScreen() {
 }
 
 const styles = StyleSheet.create({
+  cercanoFila: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: Colors.white, borderRadius: 14, padding: 12, marginTop: 8, borderWidth: 1, borderColor: Colors.border },
+  cercanoPos: { width: 28, height: 28, borderRadius: 14, backgroundColor: Colors.orange, alignItems: 'center', justifyContent: 'center' },
+  cercanoPosTxt: { color: '#fff', fontWeight: '800' },
+  cercanoDist: { fontSize: 13, fontWeight: '800', color: Colors.navy },
   enVivo: { fontSize: 12, color: '#15803D', fontWeight: '700', marginTop: 2 },
   promoTxt: { fontSize: 12, color: Colors.orange, fontWeight: '700', marginTop: 2 },
   mapaRuta: { height: 260, borderRadius: 16, overflow: 'hidden', marginBottom: 16, borderWidth: 1, borderColor: Colors.border },

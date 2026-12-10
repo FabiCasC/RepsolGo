@@ -41,6 +41,15 @@ async function fetchUserProfile(uid: string, email: string): Promise<User> {
     puntos: data.puntos ?? 0,
     nivel: (data.nivel as NivelFidelizacion) ?? 'Bronce',
     avatar: data.avatar,
+    // Datos guardados en Firestore que deben recordarse entre sesiones
+    placa: data.placa,
+    onboardingVisto: data.onboardingVisto ?? false,
+    grupoId: data.grupoId,
+    grupoNombre: data.grupoNombre,
+    rolGrupo: data.rolGrupo,
+    grifoId: data.grifoId,
+    grifoNombre: data.grifoNombre,
+    turnoAsignado: data.turnoAsignado,
   }
 }
 

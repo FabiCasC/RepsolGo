@@ -37,6 +37,8 @@ export interface CargaData {
   origen?: 'boleta' | 'operario'
   operarioId?: string
   boletaId?: string
+  /** Hora en que se registró la carga (HH:mm) */
+  hora?: string
 }
 
 /** users/{uid}/idas/{idaId} */

@@ -116,11 +116,11 @@ export default function PerfilOperarioScreen() {
             <View style={styles.divider} />
             <TouchableOpacity
               style={styles.actionRow}
-              onPress={() => router.push('/(operario)/precios')}
+              onPress={() => router.push('/(operario)/estado-grifo')}
               activeOpacity={0.7}
             >
               <Svg width={20} height={20} viewBox="0 0 24 24" fill="none" style={styles.actionIcon}><Path d="M12 1v22M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6" stroke={Colors.green} strokeWidth={1.8} strokeLinecap="round"/></Svg>
-              <Text style={styles.actionLabel}>Actualizar precios</Text>
+              <Text style={styles.actionLabel}>Mi grifo: horario y precios</Text>
               <Text style={styles.chevron}>›</Text>
             </TouchableOpacity>
           </View>

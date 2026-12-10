@@ -5,6 +5,7 @@ import { Colors } from '../../constants/colors'
 import { FirestoreService } from '../../services/firestore.service'
 import { IcoMapa } from '../ui/Iconos'
 import type { Grifo } from '../../types'
+import { ubicacionRapida } from '../../utils/ubicacion'
 
 const R = 6371000
 function distancia(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }) {
@@ -26,7 +27,7 @@ export function SelectorGrifo({ seleccionado, onElegir, alto = 320 }: { seleccio
       try {
         const { status } = await Location.requestForegroundPermissionsAsync()
         if (status !== 'granted') return
-        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
+        const loc = await ubicacionRapida()
         setYo({ latitude: loc.coords.latitude, longitude: loc.coords.longitude })
       } catch { /* sin ubicación: orden alfabético */ }
     })()

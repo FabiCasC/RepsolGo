@@ -9,6 +9,16 @@ export interface CargaReporte {
   monto?: string
   combustible?: string
   puntos?: number
+  hora?: string
+  boletaId?: string
+  origen?: string
+}
+
+export interface CanjeReporte {
+  fecha?: string
+  nombre?: string
+  puntos?: number
+  grifoNombre?: string
 }
 
 interface DatosReporte {
@@ -16,6 +26,7 @@ interface DatosReporte {
   email: string
   nivel?: string
   cargas: CargaReporte[]
+  canjes?: CanjeReporte[]
   totalPuntos: number
   favCombustible: string
   prediccion?: string | null
@@ -36,8 +47,8 @@ function htmlReporte(d: DatosReporte): string {
   const filas = d.cargas.map((c, i) => `
     <tr>
       <td class="num">${i + 1}</td>
-      <td>${esc(c.fecha || '—')}</td>
-      <td>${esc(c.grifoNombre || 'Grifo Repsol')}</td>
+      <td>${esc(c.fecha || '—')}${c.hora ? ` ${esc(c.hora)}` : ''}</td>
+      <td>${esc(c.grifoNombre || 'Grifo Repsol')}${c.boletaId ? `<br><span style="color:#6B7280;font-size:10px">Boleta ${esc(c.boletaId.split('-').slice(2).join('-'))}</span>` : ''}</td>
       <td>${esc(c.combustible || '—')}</td>
       <td class="der">${esc(c.litros || '—')}</td>
       <td class="der">${esc(c.monto || '—')}</td>
@@ -94,6 +105,12 @@ function htmlReporte(d: DatosReporte): string {
     <thead><tr><th>#</th><th>Fecha</th><th>Grifo</th><th>Combustible</th><th class="der">Litros</th><th class="der">Monto</th><th class="der">Puntos</th></tr></thead>
     <tbody>${filas}</tbody>
     <tfoot><tr><td colspan="6">Total de puntos</td><td class="der pts">+${esc(d.totalPuntos)}</td></tr></tfoot>
+  </table>`}
+  <h2>Puntos canjeados</h2>
+  ${(d.canjes ?? []).length === 0 ? '<div class="vacio">Todavía no canjeas puntos.</div>' : `
+  <table>
+    <thead><tr><th>#</th><th>Fecha</th><th>Premio</th><th>Grifo</th><th class="der">Puntos</th></tr></thead>
+    <tbody>${(d.canjes ?? []).map((c, i) => `<tr><td>${i + 1}</td><td>${esc(c.fecha)}</td><td>${esc(c.nombre)}</td><td>${esc(c.grifoNombre ?? 'App')}</td><td class="der" style="color:#E4002B">-${esc(c.puntos)}</td></tr>`).join('')}</tbody>
   </table>`}
   <div class="pie">Documento generado por la aplicación RepsolGo.</div>
 </body></html>`

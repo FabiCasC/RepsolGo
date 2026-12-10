@@ -30,6 +30,7 @@ import {
   type BoletaSunat,
 } from '../../src/services/boleta.service'
 import { BotonMenu } from '../../src/components/nav/BotonMenu'
+import { ubicacionRapida } from '../../src/utils/ubicacion'
 
 function IcoCamera({ color = Colors.navy, size = 48 }: { color?: string; size?: number }) {
   return (
@@ -91,7 +92,7 @@ export default function EscanearScreen() {
       try {
         const { status } = await Location.getForegroundPermissionsAsync()
         if (status !== 'granted') return
-        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
+        const loc = await ubicacionRapida()
         const cfg = await CatalogoService.config()
         const cerca = await FirestoreService.getGrifosCercanos(
           { latitude: loc.coords.latitude, longitude: loc.coords.longitude },
@@ -174,6 +175,7 @@ export default function EscanearScreen() {
         combustible: comb?.nombre ?? combustible,
         combustibleId: combustible,
         puntos,
+        hora: new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }),
       })
       // Refresca puntos y nivel desde Firestore (sin sobrescribir el total del servidor)
       const perfil = await FirestoreService.getUserProfile(user.id)

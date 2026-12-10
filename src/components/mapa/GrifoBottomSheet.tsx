@@ -11,6 +11,8 @@ import { Colors } from '../../constants/colors'
 import type { Grifo } from '../../types'
 import { IcoEstrella, IcoAlerta, IcoRegalo, IcoReloj } from '../ui/Iconos'
 import { FirestoreService } from '../../services/firestore.service'
+import { CatalogoService, ofertaDeGrifo } from '../../services/catalogo.service'
+import type { Combustible } from '../../types'
 
 // Nombres cortos de los combustibles del catálogo (colección combustibles)
 const NOMBRES_COMBUSTIBLE: Record<string, string> = {
@@ -28,6 +30,8 @@ export function GrifoBottomSheet({ grifo: grifoBase, onClose, onToggleFavorito, 
   const translateY = useRef(new Animated.Value(300)).current
   // Datos en vivo del grifo (estado reportado por el operario, promociones, precios)
   const [vivo, setVivo] = useState<Partial<Grifo> | null>(null)
+  const [catalogo, setCatalogo] = useState<Combustible[]>([])
+  useEffect(() => { CatalogoService.combustibles().then(setCatalogo).catch(() => {}) }, [])
   useEffect(() => {
     setVivo(null)
     if (!grifoBase?.id) return
@@ -111,18 +115,13 @@ export function GrifoBottomSheet({ grifo: grifoBase, onClose, onToggleFavorito, 
       <View style={styles.precios}>
         <Text style={styles.preciosTitle}>Precios</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          {(grifo.combustibles ?? []).length === 0 && (
-            <View style={styles.precioCard}>
-              <Text style={styles.precioTipo}>Combustibles</Text>
-              <Text style={styles.precioValor}>Por confirmar</Text>
-            </View>
-          )}
-          {(grifo.combustibles ?? []).map(id => {
-            const precio = grifo.precios?.[id]
+          {ofertaDeGrifo(grifo, catalogo).map(o => {
+            const agotado = estado?.sinStock?.includes(o.id)
             return (
-              <View key={id} style={styles.precioCard}>
-                <Text style={styles.precioTipo}>{NOMBRES_COMBUSTIBLE[id] ?? id}</Text>
-                <Text style={styles.precioValor}>{precio ? `S/${precio.toFixed(2)}` : 'Sin precio'}</Text>
+              <View key={o.id} style={[styles.precioCard, agotado && { opacity: 0.5 }]}>
+                <Text style={styles.precioTipo}>{NOMBRES_COMBUSTIBLE[o.id] ?? o.nombre}</Text>
+                <Text style={styles.precioValor}>{agotado ? 'Agotado' : o.precio ? `S/${o.precio.toFixed(2)}` : '—'}</Text>
+                {o.referencial && !agotado ? <Text style={styles.precioRef}>referencial</Text> : null}
               </View>
             )
           })}
@@ -150,6 +149,7 @@ export function GrifoBottomSheet({ grifo: grifoBase, onClose, onToggleFavorito, 
 }
 
 const styles = StyleSheet.create({
+  precioRef: { fontSize: 9, color: '#9CA3AF', marginTop: 1 },
   vivo: { backgroundColor: '#F0FDF4', borderRadius: 12, padding: 12, marginBottom: 10, borderWidth: 1, borderColor: '#BBF7D0', gap: 4 },
   vivoFila: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   vivoTxt: { fontSize: 14, fontWeight: '700', color: '#15803D' },

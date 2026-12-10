@@ -88,6 +88,8 @@ export interface Combustible {
   orden: number
   /** kg de CO₂ emitidos por litro (huella de carbono) */
   factorCO2: number
+  /** Precio promedio de referencia en Lima (S/ por galón) cuando el grifo aún no publica el suyo */
+  precioReferencia?: number
 }
 
 export interface Compensacion {

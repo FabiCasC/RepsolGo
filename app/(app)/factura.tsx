@@ -6,7 +6,7 @@ import { Colors } from '@/src/constants/colors';
 import { FirestoreService, type CargaData } from '@/src/services/firestore.service';
 import { useAuthStore } from '@/src/store/auth.store';
 import {
-  doc, updateDoc, collection, addDoc, serverTimestamp, getDocs, query, where
+  doc, setDoc, collection, serverTimestamp, getDocs, query, where
 } from '@firebase/firestore';
 import { db } from '@/src/lib/firebase';
 import { BotonAtras } from '@/src/components/ui/BotonAtras'
@@ -37,8 +37,17 @@ export default function FacturaScreen() {
     if (!user) return;
     setCargando(true);
     try {
-      const data = await FirestoreService.getCargas(user.id);
-      setCargas(data as CargaConId[]);
+      const [data, compSnap] = await Promise.all([
+        FirestoreService.getCargas(user.id),
+        getDocs(collection(db, 'users', user.id, 'comprobantes')),
+      ]);
+      // Comprobantes emitidos en la app (por carga) y boletas escaneadas (ya son comprobantes SUNAT)
+      const emitidos: Record<string, string> = {};
+      compSnap.docs.forEach(d => { const x = d.data(); if (x.cargaId) emitidos[x.cargaId] = x.numero; });
+      setCargas((data as CargaConId[]).map(c => ({
+        ...c,
+        comprobante: emitidos[c.id] ?? (c.boletaId ? `Boleta ${c.boletaId.split('-').slice(2).join('-')}` : undefined),
+      })));
     } catch (e) {
       console.error('Error cargando cargas:', e);
     } finally {
@@ -54,18 +63,14 @@ export default function FacturaScreen() {
     setGenerando(true);
     try {
       const numero = await siguienteNumero(user.id, tipoComp);
-      // Guardar comprobante en subcolección del usuario
-      await addDoc(collection(db, 'users', user.id, 'comprobantes'), {
+      // Un comprobante por carga: users/{uid}/comprobantes/{cargaId}
+      await setDoc(doc(db, 'users', user.id, 'comprobantes', seleccionada), {
         cargaId: seleccionada,
         tipo: tipoComp,
         numero,
         ruc: tipoComp === 'factura' ? ruc : null,
         razonSocial: tipoComp === 'factura' ? razon : null,
         emitidoEn: serverTimestamp(),
-      });
-      // Marcar la carga con el número de comprobante
-      await updateDoc(doc(db, 'users', user.id, 'cargas', seleccionada), {
-        comprobante: numero,
       });
       setGenerado(numero);
       // Refrescar lista

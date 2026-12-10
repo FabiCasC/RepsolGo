@@ -1,6 +1,6 @@
 import { collection, doc, getDoc, getDocs, orderBy, query } from '@firebase/firestore'
 import { db } from '../lib/firebase'
-import type { Badge, Canje, Combustible, Compensacion, ConfigApp, Nivel, Reto } from '../types'
+import type { Badge, Canje, Combustible, Compensacion, ConfigApp, Grifo, Nivel, Reto } from '../types'
 
 /**
  * Catálogos de solo lectura guardados en Firestore (niveles, combustibles, retos,
@@ -60,4 +60,24 @@ export const CatalogoService = {
     const lista = await CatalogoService.combustibles()
     return lista.find(c => c.id === id)?.nombre ?? id
   },
+
+  /**
+   * Combustibles y precios que se muestran de un grifo: los que publicó el operario o,
+   * si aún no publica, los habituales (90, 95 y Diésel) con el precio de referencia del catálogo.
+   */
+  async ofertaDe(grifo: Grifo) {
+    return ofertaDeGrifo(grifo, await CatalogoService.combustibles())
+  },
+}
+
+export type Oferta = { id: string; nombre: string; precio: number | null; referencial: boolean }
+
+/** Versión síncrona (con el catálogo ya cargado) */
+export function ofertaDeGrifo(grifo: Grifo, catalogo: Combustible[]): Oferta[] {
+  const ids = grifo.combustibles?.length ? grifo.combustibles : ['G90', 'G95', 'DB5']
+  return ids.map(id => {
+    const c = catalogo.find(x => x.id === id)
+    const propio = grifo.precios?.[id]
+    return { id, nombre: c?.nombre ?? id, precio: propio ?? c?.precioReferencia ?? null, referencial: propio == null }
+  })
 }

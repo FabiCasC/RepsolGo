@@ -22,6 +22,7 @@ import { PlacesService } from '../../src/services/places.service'
 import type { Grifo } from '../../src/types'
 import { IcoCerrar } from '../../src/components/ui/Iconos'
 import { BotonMenu } from '../../src/components/nav/BotonMenu'
+import { ubicacionRapida } from '../../src/utils/ubicacion'
 
 const LIMA: PuntoMapa = { latitude: -12.0464, longitude: -77.0428 }
 
@@ -60,7 +61,7 @@ export default function MapaScreen() {
       try {
         const { status } = await Location.requestForegroundPermissionsAsync()
         if (status === 'granted') {
-          const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
+          const loc = await ubicacionRapida()
           punto = { latitude: loc.coords.latitude, longitude: loc.coords.longitude }
           setUbicacion(punto)
           mapRef.current?.centrarEn(punto, 14)
@@ -105,25 +106,30 @@ export default function MapaScreen() {
 
   async function handleComoLlegar(grifo: Grifo) {
     const destino = { latitude: grifo.latitude, longitude: grifo.longitude }
+    // Ubicación inmediata: la que ya tiene el mapa o la última conocida (sin esperar al GPS)
     let origen: PuntoMapa | null = ubicacion
-    try {
-      const { status } = await Location.getForegroundPermissionsAsync()
-      if (status === 'granted') {
-        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
-        origen = { latitude: loc.coords.latitude, longitude: loc.coords.longitude }
-      }
-    } catch {}
+    if (!origen) {
+      try {
+        const ultima = await Location.getLastKnownPositionAsync()
+        if (ultima) origen = { latitude: ultima.coords.latitude, longitude: ultima.coords.longitude }
+      } catch {}
+    }
     const urlNav = PlacesService.urlNavegacion(destino, origen)
 
-    if (!user?.id) {
-      Linking.openURL(urlNav)
-      return
-    }
-
-    try {
-      // Ruta gratuita con OSRM (OpenStreetMap)
-      const ruta = origen ? await PlacesService.obtenerRuta(origen, destino) : null
-      await FirestoreService.registrarIda(user.id, {
+    // Se avisa al instante; la ruta y el registro de la ida se guardan en segundo plano
+    Alert.alert(
+      'Ida registrada',
+      `Tu ida a ${grifo.nombre} se guardó en tu historial de idas.`,
+      [
+        { text: 'Ver historial', onPress: () => router.push('/(app)/perfil/historial-idas') },
+        { text: 'Abrir navegación', onPress: () => Linking.openURL(urlNav) },
+      ],
+    )
+    if (!user?.id) return
+    const uid = user.id
+    ;(async () => {
+      const ruta = origen ? await PlacesService.obtenerRuta(origen, destino).catch(() => null) : null
+      await FirestoreService.registrarIda(uid, {
         grifoId: grifo.id,
         grifoNombre: grifo.nombre,
         direccion: grifo.direccion,
@@ -135,18 +141,7 @@ export default function MapaScreen() {
         duracionTexto: ruta?.duracionTexto,
         polyline: ruta?.polyline,
       })
-      Alert.alert(
-        'Ida registrada',
-        `Tu ida a ${grifo.nombre} se guardó en tu historial de idas.`,
-        [
-          { text: 'Ver historial', onPress: () => router.push('/(app)/perfil/historial-idas') },
-          { text: 'Abrir navegación', onPress: () => Linking.openURL(urlNav) },
-        ],
-      )
-    } catch (err) {
-      console.error('Error registrando ida:', err)
-      Linking.openURL(urlNav)
-    }
+    })().catch(err => console.error('Error registrando ida:', err))
   }
 
   async function handleRecenter() {
@@ -154,7 +149,7 @@ export default function MapaScreen() {
     try {
       const { status } = await Location.getForegroundPermissionsAsync()
       if (status === 'granted') {
-        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
+        const loc = await ubicacionRapida()
         const punto = { latitude: loc.coords.latitude, longitude: loc.coords.longitude }
         setUbicacion(punto)
         mapRef.current?.centrarEn(punto, 15)

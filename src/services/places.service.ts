@@ -14,10 +14,21 @@ const NOMINATIM_BASE = 'https://nominatim.openstreetmap.org/search'
 // Los servicios de OpenStreetMap piden identificar la app que hace la consulta
 const CABECERAS = { 'User-Agent': 'RepsolGo/1.0 (proyecto universitario UTP)', Accept: 'application/json' }
 
+/** fetch que se cancela si el servicio tarda más de 8 segundos */
+async function fetchConLimite(url: string, opciones: RequestInit = {}, ms = 8000): Promise<Response> {
+  const control = new AbortController()
+  const t = setTimeout(() => control.abort(), ms)
+  try {
+    return await fetch(url, { ...opciones, signal: control.signal })
+  } finally {
+    clearTimeout(t)
+  }
+}
+
 /** fetch que devuelve JSON o null si el servicio respondió HTML/errores */
 async function pedirJson(url: string): Promise<any | null> {
   try {
-    const res = await fetch(url, { headers: CABECERAS })
+    const res = await fetchConLimite(url, { headers: CABECERAS })
     const tipo = res.headers.get('content-type') ?? ''
     if (!res.ok || !tipo.includes('json')) return null
     return await res.json()
@@ -140,7 +151,7 @@ export const PlacesService = {
       const url =
         `${OSRM_BASE}/${origen.longitude},${origen.latitude};${destino.longitude},${destino.latitude}` +
         `?overview=${simplificada ? 'simplified' : 'full'}&geometries=polyline`
-      const res = await fetch(url)
+      const res = await fetchConLimite(url)
       const data = await res.json()
       if (data.code !== 'Ok' || !data.routes?.length) {
         console.warn('[PlacesService] OSRM:', data.code)

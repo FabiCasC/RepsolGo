@@ -26,7 +26,7 @@ function CargaRow({ carga }: { carga: CargaItem }) {
         </View>
         <View>
           <Text style={styles.grifoName}>{carga.grifoNombre}</Text>
-          <Text style={styles.fecha}>{carga.fecha}</Text>
+          <Text style={styles.fecha}>{carga.fecha}{carga.hora ? ` · ${carga.hora}` : ''}</Text>
           <Text style={styles.detalle}>{carga.combustible} · {carga.litros} · {carga.monto}</Text>
         </View>
       </View>

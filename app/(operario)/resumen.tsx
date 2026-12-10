@@ -51,9 +51,9 @@ export default function ResumenOperario() {
   const promos = (grifo?.promociones ?? []).filter(p => p.hasta > Date.now())
   const accesos = [
     { label: 'Canjes por placa', sub: 'Entrega premios a clientes', ruta: '/(operario)/canjes', icono: <IcoRegalo color={Colors.orange} size={26} /> },
-    { label: 'Estado del grifo', sub: 'Stock, cola y avisos', ruta: '/(operario)/estado-grifo', icono: <IcoAlerta color={Colors.orange} size={26} /> },
+    { label: 'Mi grifo', sub: 'Horario, precios, stock y cola', ruta: '/(operario)/estado-grifo', icono: <IcoDinero color={Colors.orange} size={26} /> },
     { label: 'Promociones', sub: `${promos.length} activa${promos.length === 1 ? '' : 's'}`, ruta: '/(operario)/promociones', icono: <IcoEstrella color={Colors.orange} size={26} /> },
-    { label: 'Precios y horario', sub: 'Combustibles del grifo', ruta: '/(operario)/precios', icono: <IcoDinero color={Colors.orange} size={26} /> },
+    { label: 'Incidencias', sub: 'Reporta derrames o fallas', ruta: '/(operario)/incidencias', icono: <IcoAlerta color={Colors.orange} size={26} /> },
   ]
 
   return (

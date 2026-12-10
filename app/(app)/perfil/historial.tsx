@@ -92,7 +92,9 @@ export default function HistorialScreen() {
     if (!user) return
     setExportando(true)
     try {
+      const canjes = await FirestoreService.getCanjes(user.id).catch(() => [])
       await ReportesService.exportarHistorialCargasPDF({
+        canjes: canjes.map(c => ({ fecha: c.fecha, nombre: c.nombre, puntos: c.puntos, grifoNombre: (c as { grifoNombre?: string }).grifoNombre })),
         nombre: user.nombre,
         email: user.email,
         nivel: user.nivel,

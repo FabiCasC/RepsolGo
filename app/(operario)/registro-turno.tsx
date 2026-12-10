@@ -19,6 +19,7 @@ import { SelectorGrifo } from '../../src/components/operario/SelectorGrifo'
 import { TURNOS } from '../../src/constants/turnos'
 import { Timestamp } from '@firebase/firestore'
 import { BotonMenu } from '../../src/components/nav/BotonMenu'
+import { ubicacionRapida } from '../../src/utils/ubicacion'
 
 interface Turno {
   id: string
@@ -64,7 +65,7 @@ export default function RegistroTurnoScreen() {
       let lng: number | undefined
       const { status } = await Location.requestForegroundPermissionsAsync()
       if (status === 'granted') {
-        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
+        const loc = await ubicacionRapida()
         lat = loc.coords.latitude
         lng = loc.coords.longitude
       }
